@@ -1,0 +1,6 @@
+{
+  "name": "Petal & Crumb — Luxury Flowers, Cakes & Curated Gifts",
+  "description": "Artisanal flowers, celebration cakes, botanical plants, personalized keepsakes, and luxury gift hampers with same-day and midnight delivery across India.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
