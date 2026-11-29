@@ -1,3 +1,4 @@
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, Heart, ShoppingBag, Star } from 'lucide-react';
 import type { Product } from '../types';
@@ -10,17 +11,10 @@ interface ProductCardProps {
 }
 
 export function ProductCard({ product }: ProductCardProps) {
-  const { currency, isWishlisted, toggleWishlist, addToCart, setQuickViewProduct, selectedZone } =
-    useStore();
+  const { currency, isWishlisted, toggleWishlist, addToCart, setQuickViewProduct } = useStore();
   const wishlisted = isWishlisted(product.id);
 
-  const primaryTag = product.isBestseller
-    ? 'Bestseller'
-    : product.isNewArrival
-      ? 'New Arrival'
-      : product.discountPercent >= 15
-        ? `${product.discountPercent}% Off`
-        : null;
+  const hasDiscount = product.originalPrice > product.price && product.discountPercent > 0;
 
   const handleQuickAdd = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -53,10 +47,9 @@ export function ProductCard({ product }: ProductCardProps) {
           />
         </Link>
 
-        {/* Subtle single editorial tag (never a pill cluster) */}
-        {primaryTag && (
-          <span className="absolute top-3 left-3 bg-white/92 backdrop-blur-xs text-[#18211C] text-[11px] font-medium tracking-wide px-2.5 py-1 rounded">
-            {primaryTag}
+        {hasDiscount && (
+          <span className="absolute top-3 left-3 bg-[#A63D55] text-white text-[11px] font-semibold tracking-wide px-2.5 py-1 rounded">
+            {product.discountPercent}% OFF
           </span>
         )}
 
@@ -98,14 +91,15 @@ export function ProductCard({ product }: ProductCardProps) {
       </div>
 
       <div className="p-4 flex flex-col flex-1">
-        {/* Clean unboxed metadata row */}
         <div className="flex items-center justify-between gap-2 text-xs text-[#5A645E] mb-1.5">
-          <span className="truncate">{product.subcategoryName || product.categorySlug.replace(/-/g, ' ')}</span>
-          <span className="inline-flex items-center gap-1 shrink-0 font-medium text-[#18211C] tabular-nums">
-            <Star className="w-3.5 h-3.5 text-[#C88A2B] fill-[#C88A2B]" />
-            {product.rating.toFixed(1)}
-            <span className="text-[#5A645E] font-normal">({product.reviewCount})</span>
-          </span>
+          <span className="truncate">{product.categoryName || 'Decorations'}</span>
+          {product.reviewCount > 0 && (
+            <span className="inline-flex items-center gap-1 shrink-0 font-medium text-[#18211C] tabular-nums">
+              <Star className="w-3.5 h-3.5 text-[#C88A2B] fill-[#C88A2B]" />
+              {product.rating.toFixed(1)}
+              <span className="text-[#5A645E] font-normal">({product.reviewCount})</span>
+            </span>
+          )}
         </div>
 
         <Link
@@ -115,22 +109,20 @@ export function ProductCard({ product }: ProductCardProps) {
           {product.title}
         </Link>
 
-        {/* Quiet delivery metadata line */}
-        <p className="text-xs text-[#5A645E] mb-3">
-          {product.sameDayEligible && selectedZone?.serviceable && selectedZone.sameDayEligible
-            ? `Earliest: Today in ${selectedZone.city}`
-            : product.sameDayEligible
-              ? 'Same-day delivery available'
-              : 'Scheduled doorstep delivery'}
-          {product.personalisable ? ' · Personalisable' : ''}
-        </p>
+        {product.inclusions.length > 0 ? (
+          <p className="text-xs text-[#5A645E] line-clamp-1 mb-3">
+            Includes {product.inclusions.length} items · {product.inclusions[0]}
+          </p>
+        ) : product.shortDescription ? (
+          <p className="text-xs text-[#5A645E] line-clamp-1 mb-3">{product.shortDescription}</p>
+        ) : null}
 
         <div className="mt-auto pt-3 border-t border-[#F4F1EC] flex items-center justify-between gap-2">
-          <div className="flex items-baseline gap-2 min-w-0">
+          <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
             <span className="text-[15px] font-semibold text-[#18211C] tabular-nums">
               {formatPrice(product.price, currency)}
             </span>
-            {product.originalPrice > product.price && (
+            {hasDiscount && (
               <span className="text-xs text-[#5A645E] line-through tabular-nums">
                 {formatPrice(product.originalPrice, currency)}
               </span>

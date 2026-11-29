@@ -29,7 +29,7 @@ export function Header() {
     settings,
     categories,
     products,
-    searchTrends,
+    loadingCatalog,
     searchHistory,
     addSearchHistory,
     cartCount,
@@ -47,42 +47,36 @@ export function Header() {
   const [searchFocused, setSearchFocused] = useState(false);
   const [activeMegaCatId, setActiveMegaCatId] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [expandedMobileCatId, setExpandedMobileCatId] = useState<string | null>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
+  // Dynamically derived strictly from /all_products.json
   const navCategories = useMemo(
-    () => categories.filter((c) => c.enabled && c.showInNav && !c.isSubcategory).sort((a, b) => a.order - b.order),
+    () => categories.filter((c) => c.enabled).slice(0, 12),
     [categories]
   );
 
-  const subcategoriesByParent = useMemo(() => {
-    const map: Record<string, typeof categories> = {};
-    categories
-      .filter((c) => c.enabled && c.isSubcategory && c.parentId)
-      .forEach((sub) => {
-        const pid = sub.parentId as string;
-        if (!map[pid]) map[pid] = [];
-        map[pid].push(sub);
-      });
-    return map;
-  }, [categories]);
-
+  // Fast in-memory instant search across 1,500+ cached products
   const searchSuggestions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return { matchedProducts: [], matchedCategories: [] };
-    const matchedProducts = products
-      .filter(
-        (p) =>
-          p.published &&
-          (p.title.toLowerCase().includes(q) ||
-            p.categorySlug.toLowerCase().includes(q) ||
-            p.tags.some((t) => t.toLowerCase().includes(q)) ||
-            p.occasions.some((o) => o.toLowerCase().includes(q)))
-      )
-      .slice(0, 5);
+
     const matchedCategories = categories
-      .filter((c) => c.enabled && c.name.toLowerCase().includes(q))
-      .slice(0, 4);
+      .filter((c) => c.name.toLowerCase().includes(q))
+      .slice(0, 5);
+
+    const matchedProducts = [];
+    for (let i = 0; i < products.length; i++) {
+      const p = products[i];
+      if (
+        p.title.toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+      ) {
+        matchedProducts.push(p);
+        if (matchedProducts.length >= 6) break;
+      }
+    }
+
     return { matchedProducts, matchedCategories };
   }, [searchQuery, products, categories]);
 
@@ -96,17 +90,21 @@ export function Header() {
   };
 
   const activeMegaCategory = navCategories.find((c) => c.id === activeMegaCatId) || null;
-  const activeMegaSubs = activeMegaCategory ? subcategoriesByParent[activeMegaCategory.id] || [] : [];
-  const activeMegaFeatured = activeMegaCategory
-    ? products
-        .filter((p) => p.published && (p.categorySlug === activeMegaCategory.slug || p.isFeatured))
-        .slice(0, 2)
-    : [];
+  const activeMegaFeatured = useMemo(() => {
+    if (!activeMegaCategory) return [];
+    const list = [];
+    for (let i = 0; i < products.length; i++) {
+      if (products[i].categorySlug === activeMegaCategory.slug) {
+        list.push(products[i]);
+        if (list.length >= 3) break;
+      }
+    }
+    return list;
+  }, [activeMegaCategory, products]);
 
   return (
     <>
       <header className="bg-white border-b border-[#E7E2DA] sticky top-0 z-40">
-        {/* Announcement bar (desktop & dismissible) */}
         {announcementVisible && settings.announcementText && (
           <div className="hidden md:block bg-[#1F4E3D] text-white text-xs">
             <div className="max-w-[1360px] mx-auto px-6 h-8 flex items-center justify-between gap-4">
@@ -136,10 +134,11 @@ export function Header() {
                 {selectedZone && selectedZone.serviceable ? (
                   <span>
                     Deliver to <strong>{selectedZone.city}</strong> · {selectedPincode}
-                    {selectedZone.sameDayEligible ? ' · Same-day ready' : ''}
                   </span>
+                ) : selectedPincode ? (
+                  <span>Delivery PIN: {selectedPincode}</span>
                 ) : (
-                  <span>Check delivery PIN ({selectedPincode})</span>
+                  <span>Select Delivery PIN</span>
                 )}
                 <ChevronDown className="w-3 h-3" />
               </button>
@@ -149,9 +148,6 @@ export function Header() {
               <Link to="/account?tab=reminders" className="inline-flex items-center gap-1 hover:text-[#18211C] whitespace-nowrap">
                 <Bell className="w-3.5 h-3.5" />
                 My Reminders
-              </Link>
-              <Link to="/page/corporate-gifting" className="hover:text-[#18211C] whitespace-nowrap">
-                Corporate Gifting
               </Link>
               <label className="inline-flex items-center gap-1">
                 <span className="sr-only">Currency</span>
@@ -217,7 +213,11 @@ export function Header() {
                 onFocus={() => setSearchFocused(true)}
                 onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search roses, eggless cakes, hampers, birthdays..."
+                placeholder={
+                  products.length > 0
+                    ? `Search across ${products.length.toLocaleString('en-IN')} products & categories...`
+                    : 'Search products and categories...'
+                }
                 className="w-full h-11 pl-10 pr-24 text-sm bg-[#FAF9F7] border border-[#E7E2DA] rounded-lg text-[#18211C] placeholder:text-[#5A645E] focus:bg-white focus:border-[#1F4E3D] focus:outline-none transition-colors"
               />
               <button
@@ -243,7 +243,7 @@ export function Header() {
                               onMouseDown={() => setSearchFocused(false)}
                               className="px-3 py-1.5 text-xs font-medium bg-[#FAF9F7] border border-[#E7E2DA] rounded-md text-[#18211C] hover:border-[#1F4E3D]"
                             >
-                              {cat.name}
+                              {cat.name} ({cat.productCount || 0})
                             </Link>
                           ))}
                         </div>
@@ -252,7 +252,7 @@ export function Header() {
 
                     {searchSuggestions.matchedProducts.length > 0 ? (
                       <div>
-                        <p className="text-xs font-medium text-[#5A645E] mb-2">Matching Gifts</p>
+                        <p className="text-xs font-medium text-[#5A645E] mb-2">Matching Products</p>
                         <div className="divide-y divide-[#F4F1EC]">
                           {searchSuggestions.matchedProducts.map((prod) => (
                             <Link
@@ -270,7 +270,7 @@ export function Header() {
                               <div className="min-w-0 flex-1">
                                 <p className="text-sm font-medium text-[#18211C] truncate">{prod.title}</p>
                                 <p className="text-xs text-[#5A645E] tabular-nums">
-                                  {formatPrice(prod.price, currency)} · {prod.categorySlug.replace(/-/g, ' ')}
+                                  {formatPrice(prod.price, currency)} · {prod.categoryName}
                                 </p>
                               </div>
                             </Link>
@@ -305,27 +305,23 @@ export function Header() {
                         </div>
                       </div>
                     )}
-                    <div>
-                      <p className="text-xs font-medium text-[#5A645E] mb-2">Trending Searches</p>
-                      <div className="flex flex-wrap gap-2">
-                        {searchTrends
-                          .filter((t) => t.active)
-                          .slice(0, 8)
-                          .map((trend) => (
-                            <button
-                              key={trend.id}
-                              type="button"
-                              onMouseDown={() => {
-                                addSearchHistory(trend.term);
-                                navigate(`/search?q=${encodeURIComponent(trend.term)}`);
-                              }}
+                    {categories.length > 0 && (
+                      <div>
+                        <p className="text-xs font-medium text-[#5A645E] mb-2">Browse Categories</p>
+                        <div className="flex flex-wrap gap-2">
+                          {categories.slice(0, 8).map((cat) => (
+                            <Link
+                              key={cat.id}
+                              to={`/category/${cat.slug}`}
+                              onMouseDown={() => setSearchFocused(false)}
                               className="px-3 py-1.5 text-xs font-medium bg-[#EFF5F2] text-[#1F4E3D] rounded-md hover:bg-[#E1ECE6] transition-colors"
                             >
-                              {trend.term}
-                            </button>
+                              {cat.name} ({cat.productCount || 0})
+                            </Link>
                           ))}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -341,12 +337,12 @@ export function Header() {
               className="lg:hidden inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-[#18211C] bg-[#FAF9F7] border border-[#E7E2DA] rounded-lg"
             >
               <MapPin className="w-3.5 h-3.5 text-[#1F4E3D]" />
-              <span className="max-w-[72px] truncate">{selectedZone?.city || selectedPincode}</span>
+              <span className="max-w-[72px] truncate">{selectedZone?.city || selectedPincode || 'PIN'}</span>
             </button>
 
             <Link
               to="/search"
-              aria-label="Search gifts"
+              aria-label="Search products"
               className="md:hidden p-2.5 text-[#18211C] hover:bg-[#FAF9F7] rounded-lg"
             >
               <Search className="w-5 h-5" />
@@ -386,7 +382,7 @@ export function Header() {
           </div>
         </div>
 
-        {/* Desktop Category Navigation + Mega Menu */}
+        {/* Desktop Dynamic Category Navigation + Mega Menu */}
         <div
           className="hidden lg:block border-t border-[#F4F1EC] relative"
           onMouseLeave={() => setActiveMegaCatId(null)}
@@ -395,31 +391,53 @@ export function Header() {
             aria-label="Primary categories"
             className="max-w-[1360px] mx-auto px-6 flex items-center gap-6 overflow-x-auto no-scrollbar h-11"
           >
-            {navCategories.map((cat) => {
-              const isActive = location.pathname === `/category/${cat.slug}`;
-              return (
-                <Link
-                  key={cat.id}
-                  to={`/category/${cat.slug}`}
-                  onMouseEnter={() => setActiveMegaCatId(cat.id)}
-                  className={`text-[13px] font-medium whitespace-nowrap shrink-0 py-2.5 border-b-2 transition-colors ${
-                    isActive
-                      ? 'border-[#1F4E3D] text-[#1F4E3D]'
-                      : 'border-transparent text-[#18211C] hover:text-[#1F4E3D] hover:border-[#1F4E3D]/40'
-                  }`}
-                >
-                  {cat.name}
-                </Link>
-              );
-            })}
+            <Link
+              to="/category/all"
+              onMouseEnter={() => setActiveMegaCatId(null)}
+              className={`text-[13px] font-medium whitespace-nowrap shrink-0 py-2.5 border-b-2 transition-colors ${
+                location.pathname === '/category/all'
+                  ? 'border-[#1F4E3D] text-[#1F4E3D]'
+                  : 'border-transparent text-[#18211C] hover:text-[#1F4E3D] hover:border-[#1F4E3D]/40'
+              }`}
+            >
+              All Products
+            </Link>
+
+            {loadingCatalog ? (
+              <div className="flex items-center gap-5">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <span key={idx} className="h-3.5 w-20 bg-[#F4F1EC] rounded animate-pulse" />
+                ))}
+              </div>
+            ) : (
+              navCategories.map((cat) => {
+                const isActive = location.pathname === `/category/${cat.slug}`;
+                return (
+                  <Link
+                    key={cat.id}
+                    to={`/category/${cat.slug}`}
+                    onMouseEnter={() => setActiveMegaCatId(cat.id)}
+                    className={`text-[13px] font-medium whitespace-nowrap shrink-0 py-2.5 border-b-2 transition-colors ${
+                      isActive
+                        ? 'border-[#1F4E3D] text-[#1F4E3D]'
+                        : 'border-transparent text-[#18211C] hover:text-[#1F4E3D] hover:border-[#1F4E3D]/40'
+                    }`}
+                  >
+                    {cat.name}
+                  </Link>
+                );
+              })
+            )}
           </nav>
 
           {/* Interactive Desktop Mega Menu */}
           {activeMegaCategory && (
             <div className="absolute left-0 right-0 top-full bg-white border-t border-b border-[#E7E2DA] shadow-xl z-50">
               <div className="max-w-[1360px] mx-auto px-6 py-7 grid grid-cols-12 gap-8">
-                <div className="col-span-3 space-y-2 border-r border-[#F4F1EC] pr-6">
-                  <p className="text-xs font-medium text-[#5A645E]">Collection</p>
+                <div className="col-span-4 space-y-2 border-r border-[#F4F1EC] pr-6">
+                  <p className="text-xs font-medium text-[#5A645E]">
+                    {(activeMegaCategory.productCount || 0).toLocaleString('en-IN')} Products
+                  </p>
                   <h3 className="font-display text-2xl font-semibold text-[#18211C]">
                     {activeMegaCategory.name}
                   </h3>
@@ -436,36 +454,7 @@ export function Header() {
                   </Link>
                 </div>
 
-                <div className="col-span-4 space-y-3">
-                  <p className="text-xs font-medium text-[#5A645E]">
-                    {activeMegaSubs.length > 0 ? 'Explore Subcategories' : 'Popular Occasions'}
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {activeMegaSubs.length > 0
-                      ? activeMegaSubs.map((sub) => (
-                          <Link
-                            key={sub.id}
-                            to={`/category/${activeMegaCategory.slug}?sub=${sub.slug}`}
-                            onClick={() => setActiveMegaCatId(null)}
-                            className="text-sm text-[#18211C] hover:text-[#1F4E3D] py-1 transition-colors"
-                          >
-                            {sub.name}
-                          </Link>
-                        ))
-                      : ['Birthday', 'Anniversary', 'Wedding', 'Housewarming', 'Festival', 'Corporate'].map((occ) => (
-                          <Link
-                            key={occ}
-                            to={`/category/${activeMegaCategory.slug}?occasion=${encodeURIComponent(occ)}`}
-                            onClick={() => setActiveMegaCatId(null)}
-                            className="text-sm text-[#18211C] hover:text-[#1F4E3D] py-1 transition-colors"
-                          >
-                            {occ} Gifts
-                          </Link>
-                        ))}
-                  </div>
-                </div>
-
-                <div className="col-span-5 grid grid-cols-2 gap-4">
+                <div className="col-span-8 grid grid-cols-3 gap-4">
                   {activeMegaFeatured.map((item) => (
                     <Link
                       key={item.id}
@@ -484,7 +473,14 @@ export function Header() {
                       <p className="text-sm font-medium text-[#18211C] line-clamp-1 group-hover:text-[#1F4E3D]">
                         {item.title}
                       </p>
-                      <p className="text-xs text-[#5A645E] tabular-nums">{formatPrice(item.price, currency)}</p>
+                      <p className="text-xs text-[#5A645E] tabular-nums">
+                        {formatPrice(item.price, currency)}
+                        {item.originalPrice > item.price && (
+                          <span className="ml-1.5 line-through text-[#8D9690]">
+                            {formatPrice(item.originalPrice, currency)}
+                          </span>
+                        )}
+                      </p>
                     </Link>
                   ))}
                 </div>
@@ -497,10 +493,7 @@ export function Header() {
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/40"
-            onClick={() => setMobileMenuOpen(false)}
-          />
+          <div className="fixed inset-0 bg-black/40" onClick={() => setMobileMenuOpen(false)} />
           <div className="relative w-[86%] max-w-sm bg-white h-full overflow-y-auto flex flex-col shadow-2xl z-10">
             <div className="p-4 border-b border-[#E7E2DA] flex items-center justify-between">
               <span className="font-display text-2xl font-semibold text-[#18211C]">{settings.brandName}</span>
@@ -525,7 +518,7 @@ export function Header() {
               >
                 <span className="inline-flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-[#1F4E3D]" />
-                  {selectedZone ? `${selectedZone.city} (${selectedPincode})` : `PIN: ${selectedPincode}`}
+                  {selectedZone ? `${selectedZone.city} (${selectedPincode})` : selectedPincode ? `PIN: ${selectedPincode}` : 'Select PIN'}
                 </span>
                 <span className="text-[#1F4E3D]">Change</span>
               </button>
@@ -552,47 +545,30 @@ export function Header() {
             </div>
 
             <div className="flex-1 divide-y divide-[#F4F1EC] px-4">
-              {navCategories.map((cat) => {
-                const subs = subcategoriesByParent[cat.id] || [];
-                const expanded = expandedMobileCatId === cat.id;
-                return (
-                  <div key={cat.id} className="py-2.5">
-                    <div className="flex items-center justify-between">
-                      <Link
-                        to={`/category/${cat.slug}`}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="text-sm font-medium text-[#18211C] py-1 flex-1"
-                      >
-                        {cat.name}
-                      </Link>
-                      {subs.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setExpandedMobileCatId(expanded ? null : cat.id)}
-                          aria-label={`Toggle ${cat.name} subcategories`}
-                          className="p-2 text-[#5A645E]"
-                        >
-                          <ChevronDown className={`w-4 h-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
-                        </button>
-                      )}
-                    </div>
-                    {expanded && subs.length > 0 && (
-                      <div className="pl-3 pt-1 pb-2 space-y-1.5 border-l border-[#E7E2DA] ml-1">
-                        {subs.map((sub) => (
-                          <Link
-                            key={sub.id}
-                            to={`/category/${cat.slug}?sub=${sub.slug}`}
-                            onClick={() => setMobileMenuOpen(false)}
-                            className="block text-xs text-[#5A645E] py-1 hover:text-[#1F4E3D]"
-                          >
-                            {sub.name}
-                          </Link>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              <div className="py-2.5">
+                <Link
+                  to="/category/all"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center justify-between text-sm font-semibold text-[#1F4E3D] py-1"
+                >
+                  <span>All Products</span>
+                  <span className="text-xs text-[#5A645E] tabular-nums">{products.length.toLocaleString('en-IN')}</span>
+                </Link>
+              </div>
+              {categories.map((cat) => (
+                <div key={cat.id} className="py-2.5">
+                  <Link
+                    to={`/category/${cat.slug}`}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center justify-between text-sm font-medium text-[#18211C] py-1"
+                  >
+                    <span className="truncate pr-2">{cat.name}</span>
+                    <span className="text-xs text-[#5A645E] tabular-nums shrink-0">
+                      {(cat.productCount || 0).toLocaleString('en-IN')}
+                    </span>
+                  </Link>
+                </div>
+              ))}
             </div>
 
             <div className="p-4 border-t border-[#E7E2DA] space-y-2 text-sm">
@@ -602,13 +578,6 @@ export function Header() {
                 className="block py-1.5 text-[#18211C]"
               >
                 My Gift Reminders
-              </Link>
-              <Link
-                to="/page/corporate-gifting"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block py-1.5 text-[#18211C]"
-              >
-                Corporate Gifting
               </Link>
               {isAdmin && (
                 <Link

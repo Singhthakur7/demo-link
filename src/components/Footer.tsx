@@ -5,13 +5,13 @@ import { useStore } from '../context/StoreContext';
 import { subscribeNewsletter } from '../services/storefrontService';
 
 export function Footer() {
-  const { settings, categories, showToast } = useStore();
+  const { settings, categories, cmsPages, showToast } = useStore();
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const popularCategories = categories
-    .filter((c) => c.enabled && !c.isSubcategory)
-    .slice(0, 7);
+  const firstColumnCategories = categories.slice(0, 7);
+  const secondColumnCategories = categories.slice(7, 14);
+  const publishedPages = cmsPages.filter((p) => p.published);
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,7 +20,7 @@ export function Footer() {
     try {
       await subscribeNewsletter(email);
       setEmail('');
-      showToast('Welcome to Petal & Crumb! You are subscribed to seasonal drops.');
+      showToast('Subscribed! Thank you for joining our updates.');
     } catch {
       showToast('Could not save subscription right now. Please try again.', 'error');
     } finally {
@@ -37,7 +37,7 @@ export function Footer() {
             {settings.brandName}
           </Link>
           <p className="text-sm text-[#5A645E] leading-relaxed max-w-sm">
-            {settings.tagline}. Hand-tied blooms, freshly baked eggless patisserie cakes, indoor greens, and keepsake hampers delivered across India.
+            {settings.tagline}. Explore our complete catalog of decorations, celebration setups, and curated gifts.
           </p>
           <div className="space-y-2 text-sm text-[#5A645E] pt-1">
             <p className="flex items-start gap-2">
@@ -55,11 +55,16 @@ export function Footer() {
           </div>
         </div>
 
-        {/* Popular Categories */}
+        {/* Dynamic Top Categories */}
         <div className="lg:col-span-2 space-y-3">
-          <h3 className="text-sm font-semibold text-[#18211C] font-sans">Popular Categories</h3>
+          <h3 className="text-sm font-semibold text-[#18211C] font-sans">Categories</h3>
           <ul className="space-y-2 text-sm text-[#5A645E]">
-            {popularCategories.map((cat) => (
+            <li>
+              <Link to="/category/all" className="hover:text-[#1F4E3D] transition-colors">
+                All Products
+              </Link>
+            </li>
+            {firstColumnCategories.map((cat) => (
               <li key={cat.id}>
                 <Link to={`/category/${cat.slug}`} className="hover:text-[#1F4E3D] transition-colors">
                   {cat.name}
@@ -69,43 +74,53 @@ export function Footer() {
           </ul>
         </div>
 
-        {/* Occasions & Support */}
+        {/* More Dynamic Categories */}
         <div className="lg:col-span-2 space-y-3">
-          <h3 className="text-sm font-semibold text-[#18211C] font-sans">Occasions</h3>
+          <h3 className="text-sm font-semibold text-[#18211C] font-sans">
+            {secondColumnCategories.length > 0 ? 'More Collections' : 'Quick Links'}
+          </h3>
           <ul className="space-y-2 text-sm text-[#5A645E]">
-            {['Birthday', 'Anniversary', 'Wedding', 'Housewarming', 'Festival', 'Corporate'].map((occ) => (
-              <li key={occ}>
-                <Link
-                  to={`/category/all?occasion=${encodeURIComponent(occ)}`}
-                  className="hover:text-[#1F4E3D] transition-colors"
-                >
-                  {occ} Gifts
+            {secondColumnCategories.length > 0 ? (
+              secondColumnCategories.map((cat) => (
+                <li key={cat.id}>
+                  <Link to={`/category/${cat.slug}`} className="hover:text-[#1F4E3D] transition-colors">
+                    {cat.name}
+                  </Link>
+                </li>
+              ))
+            ) : (
+              <>
+                <li><Link to="/search" className="hover:text-[#1F4E3D]">Search Catalog</Link></li>
+                <li><Link to="/wishlist" className="hover:text-[#1F4E3D]">Saved Wishlist</Link></li>
+                <li><Link to="/cart" className="hover:text-[#1F4E3D]">Shopping Bag</Link></li>
+                <li><Link to="/account" className="hover:text-[#1F4E3D]">My Account</Link></li>
+              </>
+            )}
+          </ul>
+        </div>
+
+        {/* Account & Store Info */}
+        <div className="lg:col-span-2 space-y-3">
+          <h3 className="text-sm font-semibold text-[#18211C] font-sans">Customer Care</h3>
+          <ul className="space-y-2 text-sm text-[#5A645E]">
+            <li><Link to="/account" className="hover:text-[#1F4E3D]">Track Orders</Link></li>
+            <li><Link to="/account?tab=reminders" className="hover:text-[#1F4E3D]">My Reminders</Link></li>
+            <li><Link to="/wishlist" className="hover:text-[#1F4E3D]">Wishlist</Link></li>
+            {publishedPages.map((page) => (
+              <li key={page.id}>
+                <Link to={`/page/${page.slug}`} className="hover:text-[#1F4E3D]">
+                  {page.title}
                 </Link>
               </li>
             ))}
           </ul>
         </div>
 
-        {/* Policies */}
-        <div className="lg:col-span-2 space-y-3">
-          <h3 className="text-sm font-semibold text-[#18211C] font-sans">Policies &amp; Care</h3>
-          <ul className="space-y-2 text-sm text-[#5A645E]">
-            <li><Link to="/page/about-us" className="hover:text-[#1F4E3D]">About Us</Link></li>
-            <li><Link to="/page/contact-us" className="hover:text-[#1F4E3D]">Contact Concierge</Link></li>
-            <li><Link to="/page/corporate-gifting" className="hover:text-[#1F4E3D]">Corporate Gifting</Link></li>
-            <li><Link to="/page/shipping-policy" className="hover:text-[#1F4E3D]">Shipping Policy</Link></li>
-            <li><Link to="/page/cancellation-policy" className="hover:text-[#1F4E3D]">Cancellation Policy</Link></li>
-            <li><Link to="/page/refund-policy" className="hover:text-[#1F4E3D]">Refund Guarantee</Link></li>
-            <li><Link to="/page/privacy-policy" className="hover:text-[#1F4E3D]">Privacy Policy</Link></li>
-            <li><Link to="/page/terms-conditions" className="hover:text-[#1F4E3D]">Terms &amp; Conditions</Link></li>
-          </ul>
-        </div>
-
         {/* Newsletter */}
         <div className="lg:col-span-2 space-y-3">
-          <h3 className="text-sm font-semibold text-[#18211C] font-sans">Atelier Dispatch</h3>
+          <h3 className="text-sm font-semibold text-[#18211C] font-sans">Stay Updated</h3>
           <p className="text-xs text-[#5A645E] leading-relaxed">
-            Seasonal floral drops, festive hamper previews, and occasion reminders.
+            New collections, seasonal decor inspiration, and exclusive offers.
           </p>
           <form onSubmit={handleSubscribe} className="space-y-2">
             <input

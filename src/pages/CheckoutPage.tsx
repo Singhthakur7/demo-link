@@ -41,12 +41,12 @@ export function CheckoutPage() {
   const [landmark, setLandmark] = useState('');
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
-  const [pincode, setPincode] = useState(selectedPincode || '110001');
+  const [pincode, setPincode] = useState(selectedPincode || '');
   const [country, setCountry] = useState('India');
 
   // Step 3: Delivery scheduling
   const [deliveryDate, setDeliveryDate] = useState(getTodayIsoDate());
-  const [deliverySlot, setDeliverySlot] = useState('');
+  const [deliverySlot, setDeliverySlot] = useState('Standard (10 AM – 6 PM)');
   const [deliveryNotes, setDeliveryNotes] = useState('');
 
   // Step 4: Gift details
@@ -90,11 +90,19 @@ export function CheckoutPage() {
   const allSameDay = cart.every((i) => i.sameDayEligible);
   const allMidnight = cart.every((i) => i.midnightEligible);
 
+  const hasConfiguredZones = deliveryZones.length > 0;
+  const isPincodeAllowed = hasConfiguredZones
+    ? Boolean(matchedZone && matchedZone.serviceable)
+    : /^\d{6}$/.test(pincode.trim());
+
   const availableSlots = useMemo(() => {
+    if (!hasConfiguredZones) {
+      return ['Morning (9 AM – 1 PM)', 'Afternoon (1 PM – 5 PM)', 'Evening (5 PM – 9 PM)'];
+    }
     if (!matchedZone || !matchedZone.serviceable) return [];
     const base = matchedZone.slots || [];
     return allMidnight ? base : base.filter((s) => !s.toLowerCase().includes('midnight'));
-  }, [matchedZone, allMidnight]);
+  }, [hasConfiguredZones, matchedZone, allMidnight]);
 
   const isMidnightSlot = deliverySlot.toLowerCase().includes('midnight');
 
@@ -138,9 +146,11 @@ export function CheckoutPage() {
       setError('Your shopping bag is empty.');
       return;
     }
-    if (!matchedZone || !matchedZone.serviceable) {
+    if (!isPincodeAllowed) {
       setError(
-        `PIN code "${pincode}" is not configured as serviceable. Choose a serviceable PIN code (e.g. 110001, 400001, 560001).`
+        hasConfiguredZones
+          ? `PIN code "${pincode}" is not configured as serviceable in store delivery zones.`
+          : 'Please enter a valid 6-digit delivery PIN code.'
       );
       return;
     }
@@ -466,7 +476,7 @@ export function CheckoutPage() {
 
               <div
                 className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
-                  matchedZone?.serviceable
+                  isPincodeAllowed
                     ? 'bg-[#EFF5F2] text-[#1F4E3D]'
                     : 'bg-[#FBF1F3] text-[#A63D55]'
                 }`}
@@ -478,9 +488,13 @@ export function CheckoutPage() {
                     {matchedZone.sameDayEligible ? 'Same-Day Eligible' : 'Scheduled Delivery'}
                     {matchedZone.midnightEligible ? ' · Midnight Slots Available' : ''}
                   </span>
+                ) : !hasConfiguredZones && isPincodeAllowed ? (
+                  <span>Delivery available for PIN code {pincode.trim()}.</span>
                 ) : (
                   <span>
-                    PIN code {pincode} is not serviceable yet. Supported PINs include 110001, 400001, 560001, 122001, 500001, 411001, 600001, 700001, 302001, 380001.
+                    {hasConfiguredZones
+                      ? `PIN code ${pincode || '(empty)'} is not currently in the configured delivery zones.`
+                      : 'Enter a valid 6-digit PIN code to schedule delivery.'}
                   </span>
                 )}
               </div>

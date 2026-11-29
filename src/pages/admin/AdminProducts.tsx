@@ -13,39 +13,41 @@ function createEmptyProduct(): Product {
     id: generateSafeId('prod'),
     title: '',
     slug: '',
-    sku: `PC-${Date.now().toString().slice(-5)}`,
+    sku: `SKU-${Date.now().toString().slice(-5)}`,
     shortDescription: '',
     description: '',
-    price: 999,
-    originalPrice: 1299,
-    discountPercent: 23,
-    categoryId: 'cat-flowers',
-    categorySlug: 'flowers',
+    price: 0,
+    originalPrice: 0,
+    discountPercent: 0,
+    categoryId: 'cat-decorations',
+    categoryName: 'Decorations',
+    categorySlug: 'decorations',
     subcategoryId: '',
     subcategoryName: '',
     images: [],
+    inclusions: [],
     tags: [],
-    occasions: ['Birthday', 'Anniversary'],
-    recipients: ['Her', 'Him'],
+    occasions: [],
+    recipients: [],
     flowerType: '',
     cakeFlavour: '',
-    variants: [{ label: 'Standard', priceDelta: 0, weight: '500g' }],
-    stock: 25,
+    variants: [],
+    stock: 100,
     inStock: true,
     published: true,
     isBestseller: false,
     isFeatured: false,
-    isNewArrival: true,
+    isNewArrival: false,
     isPremium: false,
     showOnHomepage: true,
     sameDayEligible: true,
     midnightEligible: false,
     personalisable: false,
     requiresPhotoUpload: false,
-    rating: 4.8,
+    rating: 0,
     reviewCount: 0,
-    highlights: ['Handcrafted fresh on day of delivery'],
-    weight: '500g',
+    highlights: [],
+    weight: '',
     seoTitle: '',
     seoDescription: '',
     seoKeywords: '',
@@ -58,6 +60,7 @@ export function AdminProducts() {
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [visibleCount, setVisibleCount] = useState(24);
   const [editing, setEditing] = useState<Product | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -84,6 +87,10 @@ export function AdminProducts() {
     setHighlightsText((prod.highlights || []).join('\n'));
   };
 
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [search, categoryFilter]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
@@ -92,6 +99,7 @@ export function AdminProducts() {
       return (
         p.title.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q) ||
         p.categorySlug.toLowerCase().includes(q)
       );
     });
@@ -230,7 +238,7 @@ export function AdminProducts() {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F4F1EC]">
-            {filtered.map((prod) => (
+            {filtered.slice(0, visibleCount).map((prod) => (
               <tr key={prod.id} className="hover:bg-[#FAF9F7]/60">
                 <td className="py-3 px-4">
                   <div className="flex items-center gap-3 max-w-xs">
@@ -240,14 +248,13 @@ export function AdminProducts() {
                     <div className="min-w-0">
                       <p className="font-semibold text-[#18211C] truncate">{prod.title}</p>
                       <p className="text-[11px] text-[#5A645E]">
-                        {prod.isBestseller ? 'Bestseller · ' : ''}
-                        {prod.sameDayEligible ? 'Same-Day' : 'Scheduled'}
+                        {prod.inclusions.length > 0 ? `${prod.inclusions.length} inclusions` : prod.categoryName}
                       </p>
                     </div>
                   </div>
                 </td>
                 <td className="py-3 px-3 font-mono-tabular text-[#5A645E]">{prod.sku}</td>
-                <td className="py-3 px-3 capitalize text-[#18211C]">{prod.categorySlug.replace(/-/g, ' ')}</td>
+                <td className="py-3 px-3 text-[#18211C]">{prod.categoryName || prod.categorySlug.replace(/-/g, ' ')}</td>
                 <td className="py-3 px-3 font-mono-tabular font-semibold text-[#18211C]">
                   {formatPrice(prod.price, currency)}
                 </td>
@@ -302,6 +309,18 @@ export function AdminProducts() {
           </tbody>
         </table>
       </div>
+
+      {visibleCount < filtered.length && (
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((prev) => prev + 24)}
+            className="px-5 py-2 text-xs font-medium border border-[#1F4E3D] text-[#1F4E3D] rounded-lg hover:bg-[#EFF5F2]"
+          >
+            Load More ({(filtered.length - visibleCount).toLocaleString('en-IN')} remaining)
+          </button>
+        </div>
+      )}
 
       {/* Product Create/Edit Modal */}
       {editing && (

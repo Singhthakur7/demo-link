@@ -46,7 +46,7 @@ const NAV_ITEMS = [
 
 export function AdminLayout() {
   const { user, isAdmin, adminRecord, authReady, logout } = useAuth();
-  const { isLiveFirestoreSeeded, seedingDatabase, seedDatabaseNow, settings } = useStore();
+  const { settings } = useStore();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   if (!authReady) {
@@ -159,16 +159,6 @@ export function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-3">
-            {!isLiveFirestoreSeeded && (
-              <button
-                type="button"
-                disabled={seedingDatabase}
-                onClick={() => void seedDatabaseNow()}
-                className="px-3 py-1.5 text-xs font-medium bg-[#1F4E3D] text-white rounded-lg hover:bg-[#173D2F] disabled:opacity-60"
-              >
-                {seedingDatabase ? 'Seeding Firebase...' : 'Seed Catalog to Firebase'}
-              </button>
-            )}
             <Link
               to="/admin/products?new=1"
               className="px-3.5 py-1.5 text-xs font-medium bg-[#18211C] text-white rounded-lg hover:bg-[#1F4E3D] whitespace-nowrap"

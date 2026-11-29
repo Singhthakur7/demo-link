@@ -68,7 +68,7 @@ export function LocationModal() {
         {inputPin.trim().length >= 4 && (
           <div
             className={`p-3.5 rounded-lg border text-xs ${
-              matched && matched.serviceable
+              (matched && matched.serviceable) || (deliveryZones.length === 0 && /^\d{6}$/.test(inputPin.trim()))
                 ? 'bg-[#EFF5F2] border-[#CFE1D7] text-[#1F4E3D]'
                 : 'bg-[#FBF1F3] border-[#F0D3DA] text-[#A63D55]'
             }`}
@@ -87,45 +87,56 @@ export function LocationModal() {
                   </p>
                 </div>
               </div>
+            ) : deliveryZones.length === 0 ? (
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <p>
+                  {/^\d{6}$/.test(inputPin.trim())
+                    ? `PIN code ${inputPin.trim()} is ready for delivery.`
+                    : 'Please enter a valid 6-digit PIN code.'}
+                </p>
+              </div>
             ) : (
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <p>
-                  PIN code &ldquo;{inputPin.trim()}&rdquo; is not configured as serviceable yet. Choose a serviceable city below or ask the store admin to add this PIN zone.
+                  PIN code &ldquo;{inputPin.trim()}&rdquo; is not configured in delivery zones yet.
                 </p>
               </div>
             )}
           </div>
         )}
 
-        <div className="space-y-2">
-          <p className="text-xs font-medium text-[#5A645E]">Configured Serviceable Cities</p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
-            {deliveryZones
-              .filter((z) => z.serviceable)
-              .map((zone) => (
-                <button
-                  key={zone.pincode}
-                  type="button"
-                  onClick={() => {
-                    setInputPin(zone.pincode);
-                    setSelectedPincode(zone.pincode);
-                    setLocationModalOpen(false);
-                  }}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-left text-xs border rounded-lg transition-colors ${
-                    selectedPincode === zone.pincode
-                      ? 'border-[#1F4E3D] bg-[#EFF5F2] text-[#1F4E3D] font-medium'
-                      : 'border-[#E7E2DA] hover:border-[#1F4E3D]/50 text-[#18211C]'
-                  }`}
-                >
-                  <MapPin className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">
-                    {zone.city} <span className="text-[#5A645E] font-mono-tabular">{zone.pincode}</span>
-                  </span>
-                </button>
-              ))}
+        {deliveryZones.filter((z) => z.serviceable).length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-[#5A645E]">Configured Serviceable Cities</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto">
+              {deliveryZones
+                .filter((z) => z.serviceable)
+                .map((zone) => (
+                  <button
+                    key={zone.pincode}
+                    type="button"
+                    onClick={() => {
+                      setInputPin(zone.pincode);
+                      setSelectedPincode(zone.pincode);
+                      setLocationModalOpen(false);
+                    }}
+                    className={`flex items-center gap-1.5 px-3 py-2 text-left text-xs border rounded-lg transition-colors ${
+                      selectedPincode === zone.pincode
+                        ? 'border-[#1F4E3D] bg-[#EFF5F2] text-[#1F4E3D] font-medium'
+                        : 'border-[#E7E2DA] hover:border-[#1F4E3D]/50 text-[#18211C]'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {zone.city} <span className="text-[#5A645E] font-mono-tabular">{zone.pincode}</span>
+                    </span>
+                  </button>
+                ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

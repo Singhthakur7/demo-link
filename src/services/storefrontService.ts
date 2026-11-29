@@ -10,23 +10,8 @@ import {
   setDoc,
   updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
-import {
-  DEFAULT_SITE_SETTINGS,
-  SEED_BANNERS,
-  SEED_BRANDS,
-  SEED_CATEGORIES,
-  SEED_CMS_PAGES,
-  SEED_COUPONS,
-  SEED_DELIVERY_ZONES,
-  SEED_FAQS,
-  SEED_HOMEPAGE_SECTIONS,
-  SEED_PRODUCTS,
-  SEED_REVIEWS,
-  SEED_SEARCH_TRENDS,
-} from '../data/seedCatalog';
 import type {
   Address,
   AdminActivityLog,
@@ -75,99 +60,6 @@ export async function logAdminAction(
     });
   } catch (error) {
     console.warn('Admin audit log skipped:', error);
-  }
-}
-
-export async function seedFullStorefrontToFirestore(): Promise<void> {
-  try {
-    // Batch 1: Categories & Products
-    const batch1 = writeBatch(db);
-    for (const cat of SEED_CATEGORIES) {
-      batch1.set(doc(db, 'categories', cat.id), {
-        ...cat,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const prod of SEED_PRODUCTS) {
-      batch1.set(doc(db, 'products', prod.id), {
-        ...prod,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batch1.commit();
-
-    // Batch 2: Banners, Homepage Sections, Delivery Zones, Coupons
-    const batch2 = writeBatch(db);
-    for (const banner of SEED_BANNERS) {
-      batch2.set(doc(db, 'banners', banner.id), {
-        ...banner,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const sec of SEED_HOMEPAGE_SECTIONS) {
-      batch2.set(doc(db, 'homepageSections', sec.id), {
-        ...sec,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const zone of SEED_DELIVERY_ZONES) {
-      batch2.set(doc(db, 'deliveryZones', zone.pincode), {
-        ...zone,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const cpn of SEED_COUPONS) {
-      batch2.set(doc(db, 'coupons', cpn.id), {
-        ...cpn,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batch2.commit();
-
-    // Batch 3: CMS Pages, FAQs, Brands, Search Trends, Reviews, Site Settings
-    const batch3 = writeBatch(db);
-    for (const page of SEED_CMS_PAGES) {
-      batch3.set(doc(db, 'pages', page.id), {
-        ...page,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const faq of SEED_FAQS) {
-      batch3.set(doc(db, 'faqs', faq.id), {
-        ...faq,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const brand of SEED_BRANDS) {
-      batch3.set(doc(db, 'brands', brand.id), {
-        ...brand,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const trend of SEED_SEARCH_TRENDS) {
-      batch3.set(doc(db, 'searchTrends', trend.id), {
-        ...trend,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const rev of SEED_REVIEWS) {
-      batch3.set(doc(db, 'reviews', rev.id), {
-        ...rev,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    batch3.set(doc(db, 'settings', 'site'), {
-      key: 'site',
-      data: DEFAULT_SITE_SETTINGS,
-      updatedAt: serverTimestamp(),
-    });
-    await batch3.commit();
-
-    await logAdminAction('Seeded live storefront catalog', 'system', 'initial-seed', 'Populated products, categories, banners, delivery zones, coupons, CMS, and FAQs');
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'seed-storefront');
   }
 }
 

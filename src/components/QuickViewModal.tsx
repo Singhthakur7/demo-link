@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, ShoppingBag, Star, X } from 'lucide-react';
+import { Check, Heart, ShoppingBag, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatPrice } from '../utils/format';
 import { ResilientImage } from './ResilientImage';
@@ -15,14 +14,11 @@ export function QuickViewModal() {
     isWishlisted,
   } = useStore();
 
-  const [variantIdx, setVariantIdx] = useState(0);
-
   if (!quickViewProduct) return null;
 
   const product = quickViewProduct;
-  const variant = product.variants?.[variantIdx];
-  const computedPrice = Math.max(0, product.price + (variant?.priceDelta || 0));
   const wishlisted = isWishlisted(product.id);
+  const hasDiscount = product.originalPrice > product.price && product.discountPercent > 0;
 
   const handleAdd = () => {
     addToCart({
@@ -30,10 +26,9 @@ export function QuickViewModal() {
       slug: product.slug,
       title: product.title,
       image: product.images[0] || '',
-      price: computedPrice,
-      originalPrice: product.originalPrice + (variant?.priceDelta || 0),
+      price: product.price,
+      originalPrice: product.originalPrice || product.price,
       quantity: 1,
-      variantLabel: variant?.label,
       categorySlug: product.categorySlug,
       sameDayEligible: product.sameDayEligible,
       midnightEligible: product.midnightEligible,
@@ -44,7 +39,7 @@ export function QuickViewModal() {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="fixed inset-0 bg-black/50" onClick={() => setQuickViewProduct(null)} />
-      <div className="relative bg-white border border-[#E7E2DA] rounded-xl max-w-3xl w-full overflow-hidden shadow-2xl z-10 grid grid-cols-1 md:grid-cols-2">
+      <div className="relative bg-white border border-[#E7E2DA] rounded-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl z-10 grid grid-cols-1 md:grid-cols-2">
         <button
           type="button"
           onClick={() => setQuickViewProduct(null)}
@@ -60,51 +55,48 @@ export function QuickViewModal() {
 
         <div className="p-6 flex flex-col justify-between gap-4">
           <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs text-[#5A645E]">
-              <span>{product.sku}</span>
-              <span>·</span>
-              <span className="inline-flex items-center gap-1 text-[#18211C] font-medium">
-                <Star className="w-3.5 h-3.5 text-[#C88A2B] fill-[#C88A2B]" />
-                {product.rating.toFixed(1)} ({product.reviewCount})
-              </span>
-            </div>
+            <p className="text-xs font-medium text-[#1F4E3D]">{product.categoryName || 'Decorations'}</p>
 
             <h2 className="font-display text-2xl font-semibold text-[#18211C] leading-snug">
               {product.title}
             </h2>
 
-            <div className="flex items-baseline gap-2.5">
+            <div className="flex items-baseline gap-2.5 flex-wrap">
               <span className="text-xl font-semibold text-[#18211C] tabular-nums">
-                {formatPrice(computedPrice, currency)}
+                {formatPrice(product.price, currency)}
               </span>
-              {product.originalPrice > product.price && (
-                <span className="text-sm text-[#5A645E] line-through tabular-nums">
-                  {formatPrice(product.originalPrice + (variant?.priceDelta || 0), currency)}
-                </span>
+              {hasDiscount && (
+                <>
+                  <span className="text-sm text-[#5A645E] line-through tabular-nums">
+                    {formatPrice(product.originalPrice, currency)}
+                  </span>
+                  <span className="text-xs font-semibold text-[#A63D55]">
+                    {product.discountPercent}% OFF
+                  </span>
+                </>
               )}
             </div>
 
-            <p className="text-sm text-[#5A645E] leading-relaxed">{product.shortDescription}</p>
+            {product.description && (
+              <p className="text-sm text-[#5A645E] leading-relaxed line-clamp-3">{product.description}</p>
+            )}
 
-            {product.variants && product.variants.length > 0 && (
+            {product.inclusions.length > 0 && (
               <div className="space-y-1.5 pt-1">
-                <p className="text-xs font-medium text-[#18211C]">Select Option</p>
-                <div className="flex flex-wrap gap-2">
-                  {product.variants.map((v, idx) => (
-                    <button
-                      key={v.label}
-                      type="button"
-                      onClick={() => setVariantIdx(idx)}
-                      className={`px-3 py-1.5 text-xs border rounded-lg transition-colors ${
-                        idx === variantIdx
-                          ? 'border-[#1F4E3D] bg-[#EFF5F2] text-[#1F4E3D] font-medium'
-                          : 'border-[#E7E2DA] text-[#18211C] hover:border-[#1F4E3D]/50'
-                      }`}
-                    >
-                      {v.label}
-                    </button>
+                <p className="text-xs font-semibold text-[#18211C]">What&apos;s Included</p>
+                <ul className="space-y-1 text-xs text-[#5A645E]">
+                  {product.inclusions.slice(0, 4).map((inc, idx) => (
+                    <li key={`${inc}-${idx}`} className="flex items-start gap-1.5">
+                      <Check className="w-3.5 h-3.5 text-[#1F4E3D] shrink-0 mt-0.5" />
+                      <span className="line-clamp-1">{inc}</span>
+                    </li>
                   ))}
-                </div>
+                  {product.inclusions.length > 4 && (
+                    <li className="text-[11px] text-[#1F4E3D] font-medium pl-5">
+                      +{product.inclusions.length - 4} more inclusions
+                    </li>
+                  )}
+                </ul>
               </div>
             )}
           </div>
@@ -138,7 +130,7 @@ export function QuickViewModal() {
               onClick={() => setQuickViewProduct(null)}
               className="block text-center text-xs font-medium text-[#1F4E3D] hover:underline py-1"
             >
-              View Full Product Details &amp; Delivery Slots
+              View Full Product Details &amp; Gallery
             </Link>
           </div>
         </div>

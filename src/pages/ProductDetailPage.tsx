@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   MapPin,
   Minus,
@@ -11,17 +13,17 @@ import {
   ShieldCheck,
   ShoppingBag,
   Star,
+  X,
   ZoomIn,
-  AlertCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
-import { submitCustomerReview } from '../services/storefrontService';
-import { CloudinaryUpload } from '../components/CloudinaryUpload';
-import { ProductCard } from '../components/ProductCard';
 import { ResilientImage } from '../components/ResilientImage';
+import { ProductCard } from '../components/ProductCard';
+import { CloudinaryUpload } from '../components/CloudinaryUpload';
 import { SeoHead } from '../components/SeoHead';
-import { formatPrice, formatTimestamp, getTodayIsoDate, getTomorrowIsoDate } from '../utils/format';
+import { submitCustomerReview } from '../services/storefrontService';
+import { formatPrice, formatTimestamp } from '../utils/format';
 
 export function ProductDetailPage() {
   const { slug } = useParams();
@@ -29,8 +31,9 @@ export function ProductDetailPage() {
   const { user } = useAuth();
   const {
     products,
-    deliveryZones,
+    loadingCatalog,
     approvedReviews,
+    deliveryZones,
     selectedPincode,
     setSelectedPincode,
     currency,
@@ -47,15 +50,13 @@ export function ProductDetailPage() {
 
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [variantIdx, setVariantIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [pincodeInput, setPincodeInput] = useState(selectedPincode);
-  const [deliveryDate, setDeliveryDate] = useState(getTodayIsoDate());
-  const [selectedSlot, setSelectedSlot] = useState('');
-  const [personalisationText, setPersonalisationText] = useState('');
-  const [personalisationPhotos, setPersonalisationPhotos] = useState<string[]>([]);
   const [giftMessage, setGiftMessage] = useState('');
   const [recipientName, setRecipientName] = useState('');
+
+  // Touch swipe tracking for gallery
+  const touchStartXRef = useRef<number | null>(null);
 
   // Review form state
   const [reviewRating, setReviewRating] = useState(5);
@@ -63,66 +64,122 @@ export function ProductDetailPage() {
   const [reviewImages, setReviewImages] = useState<string[]>([]);
   const [submittingReview, setSubmittingReview] = useState(false);
 
+  useEffect(() => {
+    setActiveImageIdx(0);
+    setQuantity(1);
+  }, [slug]);
+
+  useEffect(() => {
+    setPincodeInput(selectedPincode);
+  }, [selectedPincode]);
+
   const zone = useMemo(
-    () => deliveryZones.find((z) => z.pincode === pincodeInput.trim()) || null,
+    () => (pincodeInput.trim() ? deliveryZones.find((z) => z.pincode === pincodeInput.trim()) || null : null),
     [deliveryZones, pincodeInput]
   );
 
   const productReviews = useMemo(
-    () => approvedReviews.filter((r) => r.productId === product?.id),
-    [approvedReviews, product?.id]
+    () => (product ? approvedReviews.filter((r) => r.productId === product.id) : []),
+    [approvedReviews, product]
   );
 
   const relatedProducts = useMemo(() => {
     if (!product) return [];
-    return products
-      .filter((p) => p.published && p.id !== product.id && p.categorySlug === product.categorySlug)
-      .slice(0, 4);
-  }, [products, product]);
-
-  const frequentlyBought = useMemo(() => {
-    if (!product) return [];
-    return products
-      .filter((p) => p.published && p.id !== product.id && p.categorySlug !== product.categorySlug && p.isBestseller)
-      .slice(0, 3);
-  }, [products, product]);
-
-  const availableSlots = useMemo(() => {
-    if (!product || !zone || !zone.serviceable) return [];
-    const base = zone.slots || [];
-    if (!product.midnightEligible) {
-      return base.filter((s) => !s.toLowerCase().includes('midnight'));
+    const sameCat = [];
+    for (let i = 0; i < products.length; i++) {
+      const p = products[i];
+      if (p.id !== product.id && p.categorySlug === product.categorySlug) {
+        sameCat.push(p);
+        if (sameCat.length >= 4) break;
+      }
     }
-    return base;
-  }, [zone, product]);
+    return sameCat;
+  }, [products, product]);
+
+  const images = product?.images ?? [];
+
+  const goPrevImage = () => {
+    if (images.length <= 1) return;
+    setActiveImageIdx((prev) => (prev - 1 + images.length) % images.length);
+  };
+
+  const goNextImage = () => {
+    if (images.length <= 1) return;
+    setActiveImageIdx((prev) => (prev + 1) % images.length);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || images.length <= 1) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+    const delta = endX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (Math.abs(delta) > 40) {
+      if (delta > 0) goPrevImage();
+      else goNextImage();
+    }
+  };
+
+  if (loadingCatalog) {
+    return (
+      <div className="max-w-[1360px] mx-auto px-4 lg:px-6 py-10 grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <div className="lg:col-span-6 space-y-3">
+          <div className="aspect-[4/3] rounded-2xl bg-[#F4F1EC] animate-pulse" />
+          <div className="flex gap-3">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="w-20 h-20 rounded-lg bg-[#F4F1EC] animate-pulse" />
+            ))}
+          </div>
+        </div>
+        <div className="lg:col-span-6 space-y-4">
+          <div className="h-4 w-32 bg-[#F4F1EC] rounded animate-pulse" />
+          <div className="h-10 w-3/4 bg-[#F4F1EC] rounded animate-pulse" />
+          <div className="h-8 w-44 bg-[#F4F1EC] rounded animate-pulse" />
+          <div className="h-24 w-full bg-[#F4F1EC] rounded animate-pulse" />
+        </div>
+      </div>
+    );
+  }
 
   if (!product) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-20 text-center space-y-4">
-        <h1 className="font-display text-4xl font-semibold text-[#18211C]">Gift Not Found</h1>
-        <p className="text-sm text-[#5A645E]">This item may have been moved or retired from our seasonal collection.</p>
+        <h1 className="font-display text-4xl font-semibold text-[#18211C]">Product Not Found</h1>
+        <p className="text-sm text-[#5A645E]">
+          This item could not be found in the current catalog.
+        </p>
         <Link
           to="/category/all"
           className="inline-block px-5 py-2.5 text-sm font-medium bg-[#1F4E3D] text-white rounded-lg"
         >
-          Explore All Gifts
+          Explore All Products
         </Link>
       </div>
     );
   }
 
-  const activeVariant = product.variants?.[variantIdx];
-  const unitPrice = Math.max(0, product.price + (activeVariant?.priceDelta || 0));
-  const unitOriginal = Math.max(unitPrice, (product.originalPrice || product.price) + (activeVariant?.priceDelta || 0));
+  const unitPrice = product.price;
+  const unitOriginal = product.originalPrice > product.price ? product.originalPrice : product.price;
+  const hasDiscount = unitOriginal > unitPrice;
+  const discountPct = hasDiscount
+    ? Math.round(((unitOriginal - unitPrice) / unitOriginal) * 100)
+    : 0;
   const wishlisted = isWishlisted(product.id);
 
   const handleCheckPincode = (e: React.FormEvent) => {
     e.preventDefault();
-    setSelectedPincode(pincodeInput.trim());
-    if (zone?.serviceable) {
+    const trimmed = pincodeInput.trim();
+    if (!trimmed) return;
+    setSelectedPincode(trimmed);
+    if (deliveryZones.length === 0) {
+      showToast(`Delivery PIN ${trimmed} saved for checkout.`);
+    } else if (zone?.serviceable) {
       showToast(`Deliverable to ${zone.city} (${zone.pincode})`);
     } else {
-      showToast('This PIN code is not configured as serviceable yet.', 'error');
+      showToast('This PIN code is not in the configured delivery zone list yet.', 'info');
     }
   };
 
@@ -134,12 +191,9 @@ export function ProductDetailPage() {
     price: unitPrice,
     originalPrice: unitOriginal,
     quantity,
-    variantLabel: activeVariant?.label,
     categorySlug: product.categorySlug,
     sameDayEligible: product.sameDayEligible,
     midnightEligible: product.midnightEligible,
-    personalisationText: personalisationText.trim() || undefined,
-    personalisationPhotoUrl: personalisationPhotos[0] || undefined,
     giftMessage: giftMessage.trim() || undefined,
     recipientName: recipientName.trim() || undefined,
   });
@@ -203,8 +257,8 @@ export function ProductDetailPage() {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: product.title,
-    sku: product.sku,
-    description: product.shortDescription,
+    category: product.categoryName,
+    description: product.description || product.shortDescription,
     image: product.images,
     offers: {
       '@type': 'Offer',
@@ -212,18 +266,13 @@ export function ProductDetailPage() {
       priceCurrency: 'INR',
       availability: product.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
     },
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: product.rating,
-      reviewCount: Math.max(1, product.reviewCount),
-    },
   };
 
   return (
     <div className="bg-white">
       <SeoHead
-        title={product.seoTitle || product.title}
-        description={product.seoDescription || product.shortDescription}
+        title={product.title}
+        description={product.shortDescription || product.description}
         image={product.images[0]}
         jsonLd={productSchema}
       />
@@ -233,43 +282,77 @@ export function ProductDetailPage() {
         <nav className="text-xs text-[#5A645E] flex items-center gap-2 mb-6 flex-wrap">
           <Link to="/" className="hover:text-[#1F4E3D]">Home</Link>
           <span>/</span>
-          <Link to={`/category/${product.categorySlug}`} className="hover:text-[#1F4E3D] capitalize">
-            {product.categorySlug.replace(/-/g, ' ')}
+          <Link to={`/category/${product.categorySlug}`} className="hover:text-[#1F4E3D]">
+            {product.categoryName || 'Decorations'}
           </Link>
           <span>/</span>
           <span className="text-[#18211C] truncate max-w-xs">{product.title}</span>
         </nav>
 
-        {/* Contiguous Gallery + Purchase Module */}
+        {/* Gallery + Purchase Module */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-          {/* Left Sticky Gallery */}
+          {/* Left Sticky Clickable & Swipeable Gallery */}
           <div className="lg:col-span-6 lg:sticky lg:top-28 space-y-3">
             <div
-              onClick={() => setZoomOpen(true)}
-              className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-[#F4F1EC] border border-[#E7E2DA] cursor-zoom-in group"
+              onTouchStart={handleTouchStart}
+              onTouchEnd={handleTouchEnd}
+              className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-[#F4F1EC] border border-[#E7E2DA] group select-none"
             >
-              <ResilientImage
-                src={product.images[activeImageIdx] || product.images[0]}
-                alt={product.title}
-                width={1080}
-                priority
-                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-              />
-              <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-white/90 text-[#18211C] text-xs px-3 py-1.5 rounded-lg border border-[#E7E2DA]">
+              <div
+                onClick={() => setZoomOpen(true)}
+                className="w-full h-full cursor-zoom-in"
+              >
+                <ResilientImage
+                  src={images[activeImageIdx] || images[0]}
+                  alt={product.title}
+                  width={1080}
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                />
+              </div>
+
+              {images.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={goPrevImage}
+                    aria-label="Previous image"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 text-[#18211C] border border-[#E7E2DA] flex items-center justify-center hover:bg-white transition-colors"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goNextImage}
+                    aria-label="Next image"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 text-[#18211C] border border-[#E7E2DA] flex items-center justify-center hover:bg-white transition-colors"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <span className="absolute bottom-3 left-3 bg-black/65 text-white text-xs px-2.5 py-1 rounded-md tabular-nums">
+                    {activeImageIdx + 1} / {images.length}
+                  </span>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setZoomOpen(true)}
+                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-white/90 text-[#18211C] text-xs px-3 py-1.5 rounded-lg border border-[#E7E2DA] hover:bg-white"
+              >
                 <ZoomIn className="w-3.5 h-3.5" />
                 Zoom
-              </span>
+              </button>
             </div>
 
-            {product.images.length > 1 && (
+            {images.length > 1 && (
               <div className="flex gap-3 overflow-x-auto pb-1">
-                {product.images.map((img, idx) => (
+                {images.map((img, idx) => (
                   <button
                     key={`${img}-${idx}`}
                     type="button"
                     onClick={() => setActiveImageIdx(idx)}
                     className={`w-20 h-20 rounded-lg overflow-hidden border-2 shrink-0 transition-colors ${
-                      idx === activeImageIdx ? 'border-[#1F4E3D]' : 'border-[#E7E2DA]'
+                      idx === activeImageIdx ? 'border-[#1F4E3D]' : 'border-[#E7E2DA] hover:border-[#1F4E3D]/50'
                     }`}
                   >
                     <ResilientImage src={img} alt={`${product.title} view ${idx + 1}`} width={200} />
@@ -283,81 +366,52 @@ export function ProductDetailPage() {
           <div className="lg:col-span-6 space-y-6">
             <div className="space-y-2.5 border-b border-[#F4F1EC] pb-5">
               <div className="flex items-center justify-between gap-2 text-xs text-[#5A645E]">
-                <span className="font-mono-tabular">SKU: {product.sku}</span>
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1 text-[#18211C] font-medium">
-                    <Star className="w-3.5 h-3.5 text-[#C88A2B] fill-[#C88A2B]" />
-                    {product.rating.toFixed(1)} · {product.reviewCount} reviews
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleShare}
-                    aria-label="Share product"
-                    className="inline-flex items-center gap-1 hover:text-[#1F4E3D]"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    Share
-                  </button>
-                </div>
+                <Link
+                  to={`/category/${product.categorySlug}`}
+                  className="font-medium text-[#1F4E3D] hover:underline"
+                >
+                  {product.categoryName || 'Decorations'}
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  aria-label="Share product"
+                  className="inline-flex items-center gap-1 hover:text-[#1F4E3D]"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  Share
+                </button>
               </div>
 
               <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#18211C] leading-tight">
                 {product.title}
               </h1>
 
-              <p className="text-sm text-[#5A645E] leading-relaxed">{product.shortDescription}</p>
-
-              <div className="flex items-baseline gap-3 pt-1">
+              <div className="flex items-baseline gap-3 pt-1 flex-wrap">
                 <span className="text-2xl sm:text-3xl font-semibold text-[#18211C] tabular-nums">
                   {formatPrice(unitPrice, currency)}
                 </span>
-                {unitOriginal > unitPrice && (
+                {hasDiscount && (
                   <>
                     <span className="text-base text-[#5A645E] line-through tabular-nums">
                       {formatPrice(unitOriginal, currency)}
                     </span>
-                    <span className="text-xs font-semibold text-[#A63D55]">
-                      Save {Math.round(((unitOriginal - unitPrice) / unitOriginal) * 100)}%
+                    <span className="text-xs font-semibold bg-[#FBF1F3] text-[#A63D55] px-2.5 py-1 rounded">
+                      {discountPct}% OFF
                     </span>
                   </>
                 )}
               </div>
               <p className="text-xs text-[#5A645E]">
-                Inclusive of freshness packaging · {product.inStock ? `In stock (${product.stock} available)` : 'Currently unavailable'}
+                Inclusive of all taxes · {product.inStock ? 'Available for booking & delivery' : 'Currently unavailable'}
               </p>
             </div>
 
-            {/* Variants / Sizes */}
-            {product.variants && product.variants.length > 0 && (
-              <div className="space-y-2.5">
-                <p className="text-sm font-semibold text-[#18211C]">Choose Size / Variant</p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {product.variants.map((v, idx) => (
-                    <button
-                      key={v.label}
-                      type="button"
-                      onClick={() => setVariantIdx(idx)}
-                      className={`p-3 rounded-lg border text-left transition-colors ${
-                        idx === variantIdx
-                          ? 'border-[#1F4E3D] bg-[#EFF5F2] text-[#1F4E3D]'
-                          : 'border-[#E7E2DA] bg-white text-[#18211C] hover:border-[#1F4E3D]/50'
-                      }`}
-                    >
-                      <p className="text-xs font-semibold">{v.label}</p>
-                      <p className="text-xs text-[#5A645E] mt-0.5 tabular-nums">
-                        {formatPrice(Math.max(0, product.price + v.priceDelta), currency)}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Delivery PIN Checker & Slot Preview */}
-            <div className="p-4 rounded-xl bg-[#FAF9F7] border border-[#E7E2DA] space-y-3.5">
+            {/* Delivery PIN Code Check */}
+            <div className="p-4 rounded-xl bg-[#FAF9F7] border border-[#E7E2DA] space-y-3">
               <div className="flex items-center gap-2 text-sm font-semibold text-[#18211C]">
                 <MapPin className="w-4 h-4 text-[#1F4E3D]" />
-                Check Delivery Eligibility &amp; Schedule
+                Delivery PIN Code
               </div>
 
               <form onSubmit={handleCheckPincode} className="flex gap-2">
@@ -373,110 +427,47 @@ export function ProductDetailPage() {
                   type="submit"
                   className="px-4 py-2 text-xs font-medium bg-[#1F4E3D] text-white rounded-lg hover:bg-[#173D2F]"
                 >
-                  Check PIN
+                  Apply PIN
                 </button>
               </form>
 
-              {zone && zone.serviceable ? (
-                <div className="space-y-3">
-                  <p className="text-xs text-[#1F4E3D] flex items-center gap-1.5 font-medium">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    Serviceable in {zone.city}, {zone.state} · Delivery fee{' '}
-                    {formatPrice(zone.deliveryFee, currency)} (Free above{' '}
-                    {formatPrice(zone.freeDeliveryAbove || 1499, currency)})
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs text-[#5A645E] mb-1">Preferred Delivery Date</label>
-                      <input
-                        type="date"
-                        min={product.sameDayEligible && zone.sameDayEligible ? getTodayIsoDate() : getTomorrowIsoDate()}
-                        value={deliveryDate}
-                        onChange={(e) => setDeliveryDate(e.target.value)}
-                        className="w-full px-3 py-2 text-xs bg-white border border-[#E7E2DA] rounded-lg"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-[#5A645E] mb-1">Time Slot</label>
-                      <select
-                        value={selectedSlot || availableSlots[0] || ''}
-                        onChange={(e) => setSelectedSlot(e.target.value)}
-                        className="w-full px-3 py-2 text-xs bg-white border border-[#E7E2DA] rounded-lg"
-                      >
-                        {availableSlots.map((slot) => (
-                          <option key={slot} value={slot}>
-                            {slot}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-[#A63D55] flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  PIN code {pincodeInput} is not configured yet. Try 110001 (Delhi), 400001 (Mumbai), or 560001 (Bengaluru).
+              {zone && zone.serviceable && (
+                <p className="text-xs text-[#1F4E3D] flex items-center gap-1.5 font-medium">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  Serviceable in {zone.city}, {zone.state} · Delivery fee{' '}
+                  {formatPrice(zone.deliveryFee, currency)}
                 </p>
               )}
             </div>
 
-            {/* Personalisation & Gift Message */}
-            <div className="space-y-3.5 border-t border-[#F4F1EC] pt-4">
-              {product.personalisable && (
-                <div>
-                  <label className="block text-xs font-semibold text-[#18211C] mb-1">
-                    Personalisation Text / Cake Inscription / Monogram (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    value={personalisationText}
-                    onChange={(e) => setPersonalisationText(e.target.value)}
-                    placeholder="e.g. Happy Birthday Aarav! or Initials: A.S."
-                    className="w-full px-3.5 py-2.5 text-sm border border-[#E7E2DA] rounded-lg focus:border-[#1F4E3D] focus:outline-none"
-                  />
-                </div>
-              )}
-
-              {product.requiresPhotoUpload && (
-                <CloudinaryUpload
-                  value={personalisationPhotos}
-                  onChange={setPersonalisationPhotos}
-                  folder="petal-and-crumb/personalisation"
-                  label="Upload Custom Photo for Printing"
-                  helperText="High-resolution JPG or PNG recommended for crisp printing."
+            {/* Optional Recipient & Message Note */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#5A645E] mb-1">Recipient Name (Optional)</label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={recipientName}
+                  onChange={(e) => setRecipientName(e.target.value)}
+                  placeholder="Recipient's name"
+                  className="w-full px-3 py-2 text-sm border border-[#E7E2DA] rounded-lg focus:border-[#1F4E3D] focus:outline-none"
                 />
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#5A645E] mb-1">Recipient Name (Optional)</label>
-                  <input
-                    type="text"
-                    maxLength={80}
-                    value={recipientName}
-                    onChange={(e) => setRecipientName(e.target.value)}
-                    placeholder="Recipient's name"
-                    className="w-full px-3 py-2 text-sm border border-[#E7E2DA] rounded-lg focus:border-[#1F4E3D] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#5A645E] mb-1">Complimentary Gift Card Note</label>
-                  <input
-                    type="text"
-                    maxLength={180}
-                    value={giftMessage}
-                    onChange={(e) => setGiftMessage(e.target.value)}
-                    placeholder="Write a heartfelt message..."
-                    className="w-full px-3 py-2 text-sm border border-[#E7E2DA] rounded-lg focus:border-[#1F4E3D] focus:outline-none"
-                  />
-                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#5A645E] mb-1">Special Note / Message (Optional)</label>
+                <input
+                  type="text"
+                  maxLength={180}
+                  value={giftMessage}
+                  onChange={(e) => setGiftMessage(e.target.value)}
+                  placeholder="Add a message or request..."
+                  className="w-full px-3 py-2 text-sm border border-[#E7E2DA] rounded-lg focus:border-[#1F4E3D] focus:outline-none"
+                />
               </div>
             </div>
 
             {/* Quantity & Primary Purchase CTAs */}
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <div className="inline-flex items-center border border-[#E7E2DA] rounded-lg h-11">
                 <button
                   type="button"
@@ -530,69 +521,50 @@ export function ProductDetailPage() {
               </button>
             </div>
 
-            {/* Highlights & Description */}
-            <div className="space-y-5 pt-4 border-t border-[#F4F1EC]">
-              {product.highlights && product.highlights.length > 0 && (
-                <div className="space-y-2">
-                  <h2 className="text-sm font-semibold text-[#18211C] font-sans">Atelier Highlights</h2>
-                  <ul className="space-y-1.5 text-sm text-[#5A645E]">
-                    {product.highlights.map((h) => (
-                      <li key={h} className="flex items-start gap-2">
+            {/* What's Included (inclusions) & Product Details (description) */}
+            <div className="space-y-6 pt-5 border-t border-[#F4F1EC]">
+              {product.inclusions.length > 0 && (
+                <div className="space-y-3 p-5 rounded-xl bg-[#FAF9F7] border border-[#E7E2DA]">
+                  <h2 className="text-sm font-semibold text-[#18211C] font-sans">
+                    What&apos;s Included
+                  </h2>
+                  <ul className="space-y-2 text-sm text-[#3B443F]">
+                    {product.inclusions.map((inc, idx) => (
+                      <li key={`${inc}-${idx}`} className="flex items-start gap-2.5">
                         <Check className="w-4 h-4 text-[#1F4E3D] shrink-0 mt-0.5" />
-                        <span>{h}</span>
+                        <span>{inc}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
 
-              <div className="space-y-2">
-                <h2 className="text-sm font-semibold text-[#18211C] font-sans">About This Gift</h2>
-                <p className="text-sm text-[#5A645E] leading-relaxed">{product.description}</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-[#FAF9F7] border border-[#E7E2DA] text-xs">
-                <div>
-                  <span className="text-[#5A645E] block">Category</span>
-                  <span className="font-medium text-[#18211C] capitalize">{product.categorySlug.replace(/-/g, ' ')}</span>
+              {product.description && (
+                <div className="space-y-2">
+                  <h2 className="text-sm font-semibold text-[#18211C] font-sans">Product Details</h2>
+                  <p className="text-sm text-[#5A645E] leading-relaxed whitespace-pre-line">
+                    {product.description}
+                  </p>
                 </div>
-                <div>
-                  <span className="text-[#5A645E] block">Approx. Weight / Size</span>
-                  <span className="font-medium text-[#18211C]">{activeVariant?.weight || product.weight || 'Standard'}</span>
-                </div>
-                <div>
-                  <span className="text-[#5A645E] block">Same-Day Eligible</span>
-                  <span className="font-medium text-[#18211C]">{product.sameDayEligible ? 'Yes' : 'Scheduled Only'}</span>
-                </div>
-                <div>
-                  <span className="text-[#5A645E] block">Midnight Delivery</span>
-                  <span className="font-medium text-[#18211C]">{product.midnightEligible ? 'Available' : 'Daytime Slots'}</span>
-                </div>
-              </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Frequently Bought Together */}
-        {frequentlyBought.length > 0 && (
-          <section className="mt-16 pt-12 border-t border-[#E7E2DA]">
-            <h2 className="font-display text-3xl font-semibold text-[#18211C] mb-6">
-              Frequently Paired Together
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {frequentlyBought.map((p) => (
-                <ProductCard key={p.id} product={p} />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Related Products */}
+        {/* Related Products (Same Category from /all_products.json) */}
         {relatedProducts.length > 0 && (
           <section className="mt-16 pt-12 border-t border-[#E7E2DA]">
-            <h2 className="font-display text-3xl font-semibold text-[#18211C] mb-6">
-              Similar Gifts You May Love
-            </h2>
+            <div className="flex items-center justify-between gap-4 mb-6">
+              <h2 className="font-display text-3xl font-semibold text-[#18211C]">
+                More in {product.categoryName}
+              </h2>
+              <Link
+                to={`/category/${product.categorySlug}`}
+                className="text-sm font-medium text-[#1F4E3D] hover:underline"
+              >
+                View all
+              </Link>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {relatedProducts.map((p) => (
                 <ProductCard key={p.id} product={p} />
@@ -609,7 +581,7 @@ export function ProductDetailPage() {
             </h2>
             {productReviews.length === 0 ? (
               <p className="text-sm text-[#5A645E]">
-                Be the first to share your thoughts on this creation.
+                Be the first to share your thoughts on this product.
               </p>
             ) : (
               <div className="space-y-4">
@@ -648,7 +620,7 @@ export function ProductDetailPage() {
             <form onSubmit={handleReviewSubmit} className="p-6 rounded-xl bg-[#FAF9F7] border border-[#E7E2DA] space-y-4">
               <h3 className="font-display text-2xl font-semibold text-[#18211C]">Write a Review</h3>
               <p className="text-xs text-[#5A645E]">
-                Reviews are published after moderation. Verified purchase tags are assigned solely after order verification.
+                Reviews are published after moderation.
               </p>
 
               <div className="flex items-center gap-2">
@@ -676,7 +648,7 @@ export function ProductDetailPage() {
                 maxLength={1000}
                 value={reviewText}
                 onChange={(e) => setReviewText(e.target.value)}
-                placeholder="Share how the gift looked, tasted, or arrived..."
+                placeholder="Share your experience with this product..."
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E7E2DA] rounded-lg focus:border-[#1F4E3D] focus:outline-none"
               />
 
@@ -699,15 +671,54 @@ export function ProductDetailPage() {
         </section>
       </div>
 
-      {/* Image Lightbox Modal */}
+      {/* Image Lightbox Modal with Prev/Next */}
       {zoomOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
           onClick={() => setZoomOpen(false)}
         >
-          <div className="max-w-4xl w-full max-h-[90vh] overflow-hidden rounded-xl bg-white">
+          <button
+            type="button"
+            onClick={() => setZoomOpen(false)}
+            aria-label="Close zoom view"
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/90 text-[#18211C] flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          {images.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goPrevImage();
+                }}
+                aria-label="Previous image"
+                className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#18211C] flex items-center justify-center"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goNextImage();
+                }}
+                aria-label="Next image"
+                className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 text-[#18211C] flex items-center justify-center"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-4xl w-full max-h-[90vh] overflow-hidden rounded-xl bg-white"
+          >
             <ResilientImage
-              src={product.images[activeImageIdx] || product.images[0]}
+              src={images[activeImageIdx] || images[0]}
               alt={product.title}
               width={1400}
               className="w-full h-full max-h-[85vh] object-contain"

@@ -21,7 +21,7 @@ import type { AdminActivityLog, Order, UserProfile } from '../../types';
 import { formatPrice, formatTimestamp } from '../../utils/format';
 
 export function AdminOverview() {
-  const { products, currency, isLiveFirestoreSeeded, seedingDatabase, seedDatabaseNow } = useStore();
+  const { products, currency } = useStore();
   const [orders, setOrders] = useState<Order[]>([]);
   const [customers, setCustomers] = useState<UserProfile[]>([]);
   const [logs, setLogs] = useState<AdminActivityLog[]>([]);
@@ -105,13 +105,8 @@ export function AdminOverview() {
         counts.set(item.productId, cur);
       }
     }
-    const list = Array.from(counts.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
-    if (list.length > 0) return list;
-    return products
-      .filter((p) => p.isBestseller)
-      .slice(0, 5)
-      .map((p) => ({ title: p.title, sold: p.reviewCount, revenue: p.price * Math.min(10, p.stock) }));
-  }, [orders, products]);
+    return Array.from(counts.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+  }, [orders]);
 
   return (
     <div className="space-y-8">
@@ -119,19 +114,9 @@ export function AdminOverview() {
         <div>
           <h1 className="font-display text-3xl font-semibold text-[#18211C]">Executive Overview</h1>
           <p className="text-xs text-[#5A645E] mt-0.5">
-            Live Firebase metrics across orders, inventory, customers, and storefront operations.
+            Live metrics across orders, /all_products.json catalog, customers, and storefront operations.
           </p>
         </div>
-        {!isLiveFirestoreSeeded && (
-          <button
-            type="button"
-            disabled={seedingDatabase}
-            onClick={() => void seedDatabaseNow()}
-            className="px-4 py-2 text-xs font-medium bg-[#1F4E3D] text-white rounded-lg hover:bg-[#173D2F]"
-          >
-            {seedingDatabase ? 'Seeding Database...' : 'Initialize Live Firebase Catalog'}
-          </button>
-        )}
       </div>
 
       {/* KPI Grid */}

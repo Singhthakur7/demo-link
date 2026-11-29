@@ -73,11 +73,11 @@ export function CartDrawer() {
                 type="button"
                 onClick={() => {
                   setCartDrawerOpen(false);
-                  navigate('/category/flowers');
+                  navigate('/category/all');
                 }}
                 className="px-5 py-2.5 text-sm font-medium bg-[#1F4E3D] text-white rounded-lg hover:bg-[#173D2F]"
               >
-                Explore Bestsellers
+                Explore Products
               </button>
             </div>
           ) : (

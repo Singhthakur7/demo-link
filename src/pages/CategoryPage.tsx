@@ -1,124 +1,88 @@
-import { useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AlertCircle, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ProductCard } from '../components/ProductCard';
 import { SeoHead } from '../components/SeoHead';
 
-type SortKey = 'recommended' | 'popularity' | 'price_asc' | 'price_desc' | 'newest' | 'rating' | 'bestselling';
+type SortKey = 'featured' | 'price_asc' | 'price_desc' | 'discount' | 'name_asc';
+
+const PAGE_SIZE = 24;
 
 export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean }) {
   const { slug = 'all' } = useParams();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { products, categories, searchTrends, selectedZone } = useStore();
+  const { products, categories, loadingCatalog, catalogError, reloadCatalog } = useStore();
+
+  const catalogMaxPrice = useMemo(() => {
+    if (products.length === 0) return 50000;
+    let max = 0;
+    for (let i = 0; i < products.length; i++) {
+      if (products[i].price > max) max = products[i].price;
+    }
+    return Math.max(1000, Math.ceil(max / 500) * 500);
+  }, [products]);
 
   const initialQuery = searchParams.get('q') || '';
-  const initialOccasion = searchParams.get('occasion') || '';
-  const initialRecipient = searchParams.get('recipient') || '';
-  const initialSub = searchParams.get('sub') || '';
-  const initialFlower = searchParams.get('flower') || '';
-  const initialFlavour = searchParams.get('flavour') || '';
-  const initialSort = (searchParams.get('sort') as SortKey) || 'recommended';
+  const initialSort = (searchParams.get('sort') as SortKey) || 'featured';
   const initialMinPrice = Number(searchParams.get('minPrice') || 0);
-  const initialMaxPrice = Number(searchParams.get('maxPrice') || 15000);
+  const initialMaxPriceParam = searchParams.get('maxPrice');
 
   const [queryText, setQueryText] = useState(initialQuery);
-  const [selectedOccasion, setSelectedOccasion] = useState(initialOccasion);
-  const [selectedRecipient, setSelectedRecipient] = useState(initialRecipient);
-  const [selectedSubSlug, setSelectedSubSlug] = useState(initialSub);
-  const [selectedFlower, setSelectedFlower] = useState(initialFlower);
-  const [selectedFlavour, setSelectedFlavour] = useState(initialFlavour);
   const [minPrice, setMinPrice] = useState(initialMinPrice);
-  const [maxPrice, setMaxPrice] = useState(initialMaxPrice);
-  const [sameDayOnly, setSameDayOnly] = useState(slug === 'same-day-delivery');
-  const [midnightOnly, setMidnightOnly] = useState(false);
-  const [personalisableOnly, setPersonalisableOnly] = useState(false);
-  const [inStockOnly, setInStockOnly] = useState(false);
-  const [minRating, setMinRating] = useState(0);
+  const [maxPrice, setMaxPrice] = useState<number | null>(
+    initialMaxPriceParam ? Number(initialMaxPriceParam) : null
+  );
+  const [onSaleOnly, setOnSaleOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortKey>(initialSort);
-  const [visibleCount, setVisibleCount] = useState(12);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+
+  // Sync URL ?q= parameter changes (e.g. searching from header while already on /search)
+  useEffect(() => {
+    const paramQ = searchParams.get('q') || '';
+    setQueryText(paramQ);
+  }, [searchParams]);
+
+  // Reset pagination to 24 whenever route, search, or filters change
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [slug, isSearchMode, queryText, minPrice, maxPrice, onSaleOnly, sortBy]);
 
   const activeCategory = useMemo(
     () => categories.find((c) => c.slug === slug),
     [categories, slug]
   );
 
-  const relatedSubcategories = useMemo(() => {
-    if (!activeCategory) return [];
-    return categories.filter((c) => c.enabled && c.isSubcategory && c.parentId === activeCategory.id);
-  }, [categories, activeCategory]);
+  const effectiveMaxPrice = maxPrice ?? catalogMaxPrice;
 
   const filteredProducts = useMemo(() => {
-    const q = (isSearchMode ? searchParams.get('q') || queryText : queryText).trim().toLowerCase();
+    const q = queryText.trim().toLowerCase();
 
-    let list = products.filter((p) => p.published);
+    let list = products;
 
-    // Category match
     if (!isSearchMode && slug && slug !== 'all') {
-      if (slug === 'same-day-delivery') {
-        list = list.filter((p) => p.sameDayEligible);
-      } else if (slug === 'new-arrivals') {
-        list = list.filter((p) => p.isNewArrival);
-      } else if (slug === 'luxe-collection' || slug === 'premium-gifts') {
-        list = list.filter((p) => p.isPremium || p.categorySlug === slug);
-      } else if (slug === 'trendy-gifts') {
-        list = list.filter((p) => p.tags.includes('trendy') || p.isNewArrival);
-      } else {
-        list = list.filter(
-          (p) => p.categorySlug === slug || p.subcategoryName?.toLowerCase().replace(/\s+/g, '-') === slug
-        );
-      }
+      list = list.filter((p) => p.categorySlug === slug);
     }
 
     if (q) {
       list = list.filter(
         (p) =>
           p.title.toLowerCase().includes(q) ||
-          p.shortDescription.toLowerCase().includes(q) ||
-          p.categorySlug.toLowerCase().includes(q) ||
-          (p.subcategoryName || '').toLowerCase().includes(q) ||
-          p.tags.some((t) => t.toLowerCase().includes(q)) ||
-          p.occasions.some((o) => o.toLowerCase().includes(q)) ||
-          p.recipients.some((r) => r.toLowerCase().includes(q))
+          p.categoryName.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q) ||
+          p.inclusions.some((inc) => inc.toLowerCase().includes(q))
       );
     }
 
-    if (selectedSubSlug) {
-      const subObj = categories.find((c) => c.slug === selectedSubSlug);
-      list = list.filter(
-        (p) =>
-          p.subcategoryId === subObj?.id ||
-          (p.subcategoryName || '').toLowerCase().replace(/\s+/g, '-') === selectedSubSlug
-      );
+    if (minPrice > 0 || maxPrice !== null) {
+      list = list.filter((p) => p.price >= minPrice && p.price <= effectiveMaxPrice);
     }
 
-    if (selectedOccasion) {
-      list = list.filter((p) =>
-        p.occasions.some((o) => o.toLowerCase() === selectedOccasion.toLowerCase())
-      );
+    if (onSaleOnly) {
+      list = list.filter((p) => p.originalPrice > p.price && p.discountPercent > 0);
     }
-
-    if (selectedRecipient) {
-      list = list.filter((p) =>
-        p.recipients.some((r) => r.toLowerCase() === selectedRecipient.toLowerCase())
-      );
-    }
-
-    if (selectedFlower) {
-      list = list.filter((p) => (p.flowerType || '').toLowerCase() === selectedFlower.toLowerCase());
-    }
-
-    if (selectedFlavour) {
-      list = list.filter((p) => (p.cakeFlavour || '').toLowerCase() === selectedFlavour.toLowerCase());
-    }
-
-    list = list.filter((p) => p.price >= minPrice && p.price <= maxPrice);
-    if (sameDayOnly) list = list.filter((p) => p.sameDayEligible);
-    if (midnightOnly) list = list.filter((p) => p.midnightEligible);
-    if (personalisableOnly) list = list.filter((p) => p.personalisable);
-    if (inStockOnly) list = list.filter((p) => p.inStock);
-    if (minRating > 0) list = list.filter((p) => p.rating >= minRating);
 
     const sorted = [...list];
     switch (sortBy) {
@@ -128,70 +92,38 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
       case 'price_desc':
         sorted.sort((a, b) => b.price - a.price);
         break;
-      case 'rating':
-        sorted.sort((a, b) => b.rating - a.rating);
+      case 'discount':
+        sorted.sort((a, b) => b.discountPercent - a.discountPercent || b.originalPrice - a.originalPrice);
         break;
-      case 'popularity':
-        sorted.sort((a, b) => b.reviewCount - a.reviewCount);
-        break;
-      case 'newest':
-        sorted.sort((a, b) => Number(b.isNewArrival) - Number(a.isNewArrival));
-        break;
-      case 'bestselling':
-        sorted.sort((a, b) => Number(b.isBestseller) - Number(a.isBestseller) || b.reviewCount - a.reviewCount);
+      case 'name_asc':
+        sorted.sort((a, b) => a.title.localeCompare(b.title));
         break;
       default:
-        sorted.sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured));
         break;
     }
     return sorted;
-  }, [
-    products,
-    categories,
-    isSearchMode,
-    slug,
-    searchParams,
-    queryText,
-    selectedSubSlug,
-    selectedOccasion,
-    selectedRecipient,
-    selectedFlower,
-    selectedFlavour,
-    minPrice,
-    maxPrice,
-    sameDayOnly,
-    midnightOnly,
-    personalisableOnly,
-    inStockOnly,
-    minRating,
-    sortBy,
-  ]);
+  }, [products, isSearchMode, slug, queryText, minPrice, maxPrice, effectiveMaxPrice, onSaleOnly, sortBy]);
 
   const resetFilters = () => {
-    setSelectedOccasion('');
-    setSelectedRecipient('');
-    setSelectedSubSlug('');
-    setSelectedFlower('');
-    setSelectedFlavour('');
+    setQueryText('');
     setMinPrice(0);
-    setMaxPrice(15000);
-    setSameDayOnly(false);
-    setMidnightOnly(false);
-    setPersonalisableOnly(false);
-    setInStockOnly(false);
-    setMinRating(0);
-    setSortBy('recommended');
+    setMaxPrice(null);
+    setOnSaleOnly(false);
+    setSortBy('featured');
+    if (isSearchMode) {
+      setSearchParams({});
+    }
   };
 
   const pageTitle = isSearchMode
-    ? searchParams.get('q')
-      ? `Search results for "${searchParams.get('q')}"`
-      : 'Search All Gifts'
-    : activeCategory?.name || (slug === 'all' ? 'All Curated Gifts' : slug.replace(/-/g, ' '));
+    ? queryText.trim()
+      ? `Search results for "${queryText.trim()}"`
+      : 'Search All Products'
+    : activeCategory?.name || (slug === 'all' ? 'All Products' : slug.replace(/-/g, ' '));
 
   const pageDesc =
     activeCategory?.description ||
-    'Browse hand-tied fresh flowers, artisanal eggless cakes, indoor plants, personalised keepsakes, and curated hampers.';
+    `Browse ${products.length.toLocaleString('en-IN')} products across ${categories.length} categories.`;
 
   const FilterPanel = (
     <div className="space-y-6 text-sm">
@@ -206,143 +138,110 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
         </button>
       </div>
 
+      {/* Instant Filter Search */}
+      <div className="space-y-2 border-t border-[#F4F1EC] pt-4">
+        <label className="block text-xs font-semibold text-[#18211C]">Search in Catalog</label>
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-[#5A645E] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={queryText}
+            onChange={(e) => {
+              setQueryText(e.target.value);
+              if (isSearchMode) {
+                setSearchParams(e.target.value ? { q: e.target.value } : {});
+              }
+            }}
+            placeholder="Filter by keyword..."
+            className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-[#E7E2DA] rounded-lg focus:border-[#1F4E3D] focus:outline-none"
+          />
+        </div>
+      </div>
+
       {/* Price Range */}
       <div className="space-y-2 border-t border-[#F4F1EC] pt-4">
-        <p className="text-xs font-semibold text-[#18211C]">Max Price: ₹{maxPrice.toLocaleString('en-IN')}</p>
+        <p className="text-xs font-semibold text-[#18211C] tabular-nums">
+          Max Price: ₹{effectiveMaxPrice.toLocaleString('en-IN')}
+        </p>
         <input
           type="range"
-          min={500}
-          max={10000}
-          step={250}
-          value={Math.min(10000, maxPrice)}
+          min={0}
+          max={catalogMaxPrice}
+          step={100}
+          value={Math.min(catalogMaxPrice, effectiveMaxPrice)}
           onChange={(e) => setMaxPrice(Number(e.target.value))}
           className="w-full accent-[#1F4E3D]"
         />
         <div className="flex justify-between text-[11px] text-[#5A645E] tabular-nums">
-          <span>₹500</span>
-          <span>₹10,000+</span>
+          <span>₹0</span>
+          <span>₹{catalogMaxPrice.toLocaleString('en-IN')}</span>
         </div>
       </div>
 
-      {/* Subcategories */}
-      {relatedSubcategories.length > 0 && (
-        <div className="space-y-2 border-t border-[#F4F1EC] pt-4">
-          <p className="text-xs font-semibold text-[#18211C]">Subcategory</p>
-          <div className="space-y-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedSubSlug('')}
-              className={`block text-left text-xs py-1 ${!selectedSubSlug ? 'font-semibold text-[#1F4E3D]' : 'text-[#5A645E]'}`}
-            >
-              All {activeCategory?.name}
-            </button>
-            {relatedSubcategories.map((sub) => (
+      {/* Discount Filter */}
+      <div className="space-y-2 border-t border-[#F4F1EC] pt-4 text-xs text-[#18211C]">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={onSaleOnly}
+            onChange={(e) => setOnSaleOnly(e.target.checked)}
+            className="accent-[#1F4E3D]"
+          />
+          Discounted / Below MRP Only
+        </label>
+      </div>
+
+      {/* Dynamic Categories Strictly from /all_products.json */}
+      <div className="space-y-2 border-t border-[#F4F1EC] pt-4">
+        <p className="text-xs font-semibold text-[#18211C]">
+          Categories ({categories.length})
+        </p>
+        <div className="space-y-1 max-h-80 overflow-y-auto pr-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileFilterOpen(false);
+              navigate('/category/all');
+            }}
+            className={`w-full flex items-center justify-between text-left text-xs py-1.5 px-2 rounded-md transition-colors ${
+              !isSearchMode && slug === 'all'
+                ? 'bg-[#EFF5F2] font-semibold text-[#1F4E3D]'
+                : 'text-[#5A645E] hover:bg-white hover:text-[#18211C]'
+            }`}
+          >
+            <span>All Products</span>
+            <span className="tabular-nums">{products.length.toLocaleString('en-IN')}</span>
+          </button>
+
+          {categories.map((cat) => {
+            const active = !isSearchMode && slug === cat.slug;
+            return (
               <button
-                key={sub.id}
+                key={cat.id}
                 type="button"
-                onClick={() => setSelectedSubSlug(sub.slug)}
-                className={`block text-left text-xs py-1 ${
-                  selectedSubSlug === sub.slug ? 'font-semibold text-[#1F4E3D]' : 'text-[#5A645E] hover:text-[#18211C]'
+                onClick={() => {
+                  setMobileFilterOpen(false);
+                  navigate(`/category/${cat.slug}`);
+                }}
+                className={`w-full flex items-center justify-between gap-2 text-left text-xs py-1.5 px-2 rounded-md transition-colors ${
+                  active
+                    ? 'bg-[#EFF5F2] font-semibold text-[#1F4E3D]'
+                    : 'text-[#5A645E] hover:bg-white hover:text-[#18211C]'
                 }`}
               >
-                {sub.name}
+                <span className="truncate">{cat.name}</span>
+                <span className="tabular-nums shrink-0">{(cat.productCount || 0).toLocaleString('en-IN')}</span>
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
-      )}
-
-      {/* Occasion */}
-      <div className="space-y-2 border-t border-[#F4F1EC] pt-4">
-        <label className="block text-xs font-semibold text-[#18211C]">Occasion</label>
-        <select
-          value={selectedOccasion}
-          onChange={(e) => setSelectedOccasion(e.target.value)}
-          className="w-full px-3 py-2 text-xs border border-[#E7E2DA] rounded-lg bg-white"
-        >
-          <option value="">All Occasions</option>
-          {['Birthday', 'Anniversary', 'Wedding', 'Housewarming', 'Festival', 'Congratulations', 'Thank You', 'Valentine', 'Corporate'].map((o) => (
-            <option key={o} value={o}>{o}</option>
-          ))}
-        </select>
-      </div>
-
-      {/* Recipient */}
-      <div className="space-y-2 border-t border-[#F4F1EC] pt-4">
-        <label className="block text-xs font-semibold text-[#18211C]">Recipient</label>
-        <select
-          value={selectedRecipient}
-          onChange={(e) => setSelectedRecipient(e.target.value)}
-          className="w-full px-3 py-2 text-xs border border-[#E7E2DA] rounded-lg bg-white"
-        >
-          <option value="">Any Recipient</option>
-          {['Her', 'Him', 'Kids', 'Parents', 'Partner', 'Corporate'].map((r) => (
-            <option key={r} value={r}>{r}</option>
-          ))}
-        </select>
-      </div>
-
-      {/* Flower Type & Cake Flavour */}
-      <div className="space-y-2 border-t border-[#F4F1EC] pt-4">
-        <label className="block text-xs font-semibold text-[#18211C]">Flower Type</label>
-        <select
-          value={selectedFlower}
-          onChange={(e) => setSelectedFlower(e.target.value)}
-          className="w-full px-3 py-2 text-xs border border-[#E7E2DA] rounded-lg bg-white"
-        >
-          <option value="">All Flowers</option>
-          <option value="Red Roses">Red Roses</option>
-          <option value="Orchids">Orchids</option>
-        </select>
-      </div>
-
-      <div className="space-y-2 border-t border-[#F4F1EC] pt-4">
-        <label className="block text-xs font-semibold text-[#18211C]">Cake Flavour</label>
-        <select
-          value={selectedFlavour}
-          onChange={(e) => setSelectedFlavour(e.target.value)}
-          className="w-full px-3 py-2 text-xs border border-[#E7E2DA] rounded-lg bg-white"
-        >
-          <option value="">All Flavours</option>
-          <option value="Chocolate">Belgian Chocolate</option>
-          <option value="Red Velvet">Red Velvet</option>
-          <option value="Black Forest">Black Forest</option>
-          <option value="Vanilla">Vanilla</option>
-        </select>
-      </div>
-
-      {/* Checkboxes */}
-      <div className="space-y-2.5 border-t border-[#F4F1EC] pt-4 text-xs text-[#18211C]">
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" checked={sameDayOnly} onChange={(e) => setSameDayOnly(e.target.checked)} className="accent-[#1F4E3D]" />
-          Same-Day Delivery Eligible
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" checked={midnightOnly} onChange={(e) => setMidnightOnly(e.target.checked)} className="accent-[#1F4E3D]" />
-          Midnight Delivery Eligible
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" checked={personalisableOnly} onChange={(e) => setPersonalisableOnly(e.target.checked)} className="accent-[#1F4E3D]" />
-          Personalisable Gifts
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" checked={inStockOnly} onChange={(e) => setInStockOnly(e.target.checked)} className="accent-[#1F4E3D]" />
-          In Stock Only
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input type="checkbox" checked={minRating >= 4.8} onChange={(e) => setMinRating(e.target.checked ? 4.8 : 0)} className="accent-[#1F4E3D]" />
-          Top Rated (4.8★ &amp; above)
-        </label>
       </div>
     </div>
   );
 
   return (
     <div className="bg-white min-h-[70vh]">
-      <SeoHead
-        title={activeCategory?.seoTitle || pageTitle}
-        description={activeCategory?.seoDescription || pageDesc}
-      />
+      <SeoHead title={pageTitle} description={pageDesc} />
 
       {/* Category / Search Header */}
       <div className="bg-[#FAF9F7] border-b border-[#E7E2DA]">
@@ -355,7 +254,7 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
 
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="max-w-2xl">
-              <h1 className="font-display text-3xl lg:text-4xl font-semibold text-[#18211C] capitalize">
+              <h1 className="font-display text-3xl lg:text-4xl font-semibold text-[#18211C]">
                 {pageTitle}
               </h1>
               <p className="text-sm text-[#5A645E] mt-1.5">{pageDesc}</p>
@@ -370,28 +269,38 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
                     setQueryText(e.target.value);
                     setSearchParams(e.target.value ? { q: e.target.value } : {});
                   }}
-                  placeholder="Search roses, cakes, hampers..."
+                  placeholder="Search products, categories, inclusions..."
                   className="flex-1 px-3.5 py-2.5 text-sm bg-white border border-[#E7E2DA] rounded-lg focus:border-[#1F4E3D] focus:outline-none"
                 />
               </div>
             )}
           </div>
 
-          {isSearchMode && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs text-[#5A645E]">Trending:</span>
-              {searchTrends.filter((t) => t.active).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setQueryText(t.term);
-                    setSearchParams({ q: t.term });
-                  }}
-                  className="px-2.5 py-1 text-xs bg-white border border-[#E7E2DA] rounded-md text-[#18211C] hover:border-[#1F4E3D]"
+          {/* Quick Category Pills on Search / All Products */}
+          {categories.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-1">
+              <Link
+                to="/category/all"
+                className={`px-3 py-1.5 text-xs rounded-md border whitespace-nowrap transition-colors ${
+                  !isSearchMode && slug === 'all'
+                    ? 'bg-[#1F4E3D] text-white border-[#1F4E3D]'
+                    : 'bg-white text-[#18211C] border-[#E7E2DA] hover:border-[#1F4E3D]'
+                }`}
+              >
+                All ({products.length.toLocaleString('en-IN')})
+              </Link>
+              {categories.slice(0, 12).map((cat) => (
+                <Link
+                  key={cat.id}
+                  to={`/category/${cat.slug}`}
+                  className={`px-3 py-1.5 text-xs rounded-md border whitespace-nowrap transition-colors ${
+                    !isSearchMode && slug === cat.slug
+                      ? 'bg-[#1F4E3D] text-white border-[#1F4E3D]'
+                      : 'bg-white text-[#18211C] border-[#E7E2DA] hover:border-[#1F4E3D]'
+                  }`}
                 >
-                  {t.term}
-                </button>
+                  {cat.name} ({cat.productCount || 0})
+                </Link>
               ))}
             </div>
           )}
@@ -411,8 +320,21 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
         <div className="lg:col-span-9 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#F4F1EC]">
             <div className="text-xs text-[#5A645E]">
-              Showing <strong className="text-[#18211C] tabular-nums">{filteredProducts.length}</strong> gifts
-              {selectedZone?.serviceable ? ` · Delivering to ${selectedZone.city} (${selectedZone.pincode})` : ''}
+              {loadingCatalog ? (
+                <span>Loading catalog...</span>
+              ) : (
+                <>
+                  Showing{' '}
+                  <strong className="text-[#18211C] tabular-nums">
+                    {Math.min(visibleCount, filteredProducts.length).toLocaleString('en-IN')}
+                  </strong>{' '}
+                  of{' '}
+                  <strong className="text-[#18211C] tabular-nums">
+                    {filteredProducts.length.toLocaleString('en-IN')}
+                  </strong>{' '}
+                  products
+                </>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -430,24 +352,51 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
                 aria-label="Sort products"
                 className="px-3 py-2 text-xs font-medium border border-[#E7E2DA] rounded-lg bg-white text-[#18211C]"
               >
-                <option value="recommended">Sort: Recommended</option>
-                <option value="bestselling">Sort: Bestselling</option>
-                <option value="popularity">Sort: Most Popular</option>
+                <option value="featured">Sort: Featured</option>
                 <option value="price_asc">Price: Low to High</option>
                 <option value="price_desc">Price: High to Low</option>
-                <option value="newest">Sort: Newest</option>
-                <option value="rating">Sort: Highest Rated</option>
+                <option value="discount">Biggest Discount</option>
+                <option value="name_asc">Name: A to Z</option>
               </select>
             </div>
           </div>
 
-          {filteredProducts.length === 0 ? (
+          {loadingCatalog ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+              {Array.from({ length: 12 }).map((_, idx) => (
+                <div key={idx} className="rounded-xl border border-[#E7E2DA] overflow-hidden">
+                  <div className="aspect-[4/3] bg-[#F4F1EC] animate-pulse" />
+                  <div className="p-4 space-y-3">
+                    <div className="h-3 w-1/3 bg-[#F4F1EC] rounded animate-pulse" />
+                    <div className="h-4 w-5/6 bg-[#F4F1EC] rounded animate-pulse" />
+                    <div className="h-5 w-1/2 bg-[#F4F1EC] rounded animate-pulse" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : catalogError ? (
+            <div className="py-16 text-center bg-[#FAF9F7] border border-[#E7E2DA] rounded-xl px-6 space-y-4">
+              <AlertCircle className="w-9 h-9 text-[#A63D55] mx-auto" />
+              <h2 className="font-display text-3xl font-semibold text-[#18211C]">
+                Could Not Load Products
+              </h2>
+              <p className="text-sm text-[#5A645E] max-w-md mx-auto">{catalogError}</p>
+              <button
+                type="button"
+                onClick={() => void reloadCatalog()}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium bg-[#1F4E3D] text-white rounded-lg hover:bg-[#173D2F]"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Retry
+              </button>
+            </div>
+          ) : filteredProducts.length === 0 ? (
             <div className="py-16 text-center bg-[#FAF9F7] border border-[#E7E2DA] rounded-xl px-6 space-y-4">
               <h2 className="font-display text-3xl font-semibold text-[#18211C]">
-                No matching gifts found
+                No matching products found
               </h2>
               <p className="text-sm text-[#5A645E] max-w-md mx-auto">
-                Try clearing a filter or explore our bestselling bouquets and artisanal cakes below.
+                Try clearing a filter or broadening your search term.
               </p>
               <button
                 type="button"
@@ -456,15 +405,6 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
               >
                 Clear All Filters
               </button>
-
-              <div className="pt-8 text-left">
-                <p className="text-xs font-semibold text-[#5A645E] mb-4">Suggested Bestsellers</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {products.filter((p) => p.published && p.isBestseller).slice(0, 3).map((p) => (
-                    <ProductCard key={p.id} product={p} />
-                  ))}
-                </div>
-              </div>
             </div>
           ) : (
             <>
@@ -478,10 +418,10 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
                 <div className="text-center pt-4">
                   <button
                     type="button"
-                    onClick={() => setVisibleCount((prev) => prev + 9)}
-                    className="px-6 py-2.5 text-sm font-medium border border-[#1F4E3D] text-[#1F4E3D] rounded-lg hover:bg-[#EFF5F2]"
+                    onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                    className="px-6 py-2.5 text-sm font-medium border border-[#1F4E3D] text-[#1F4E3D] rounded-lg hover:bg-[#EFF5F2] transition-colors"
                   >
-                    Load More Gifts ({filteredProducts.length - visibleCount} remaining)
+                    Load More Products ({(filteredProducts.length - visibleCount).toLocaleString('en-IN')} remaining)
                   </button>
                 </div>
               )}
@@ -496,7 +436,7 @@ export function CategoryPage({ isSearchMode = false }: { isSearchMode?: boolean 
           <div className="fixed inset-0 bg-black/45" onClick={() => setMobileFilterOpen(false)} />
           <div className="relative w-[85%] max-w-xs bg-white h-full overflow-y-auto p-5 z-10">
             <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#E7E2DA]">
-              <span className="font-semibold text-[#18211C]">Filter Gifts</span>
+              <span className="font-semibold text-[#18211C]">Filter Products</span>
               <button
                 type="button"
                 onClick={() => setMobileFilterOpen(false)}

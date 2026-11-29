@@ -6,6 +6,17 @@ export interface ProductVariant {
   weight?: string;
 }
 
+export interface RawCatalogProduct {
+  name?: string;
+  category?: string;
+  price?: number | string;
+  mrp?: number | string;
+  description?: string;
+  inclusions?: unknown;
+  images?: unknown;
+  url?: string;
+}
+
 export interface Product {
   id: string;
   title: string;
@@ -17,10 +28,12 @@ export interface Product {
   originalPrice: number;
   discountPercent: number;
   categoryId: string;
+  categoryName: string;
   categorySlug: string;
   subcategoryId?: string;
   subcategoryName?: string;
   images: string[];
+  inclusions: string[];
   tags: string[];
   occasions: string[];
   recipients: string[];
@@ -57,6 +70,7 @@ export interface Category {
   description: string;
   image: string;
   bannerImage?: string;
+  productCount?: number;
   parentId?: string;
   isSubcategory?: boolean;
   order: number;

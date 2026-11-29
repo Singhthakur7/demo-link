@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Flower2 } from 'lucide-react';
 import { optimizeCloudinaryUrl } from '../services/cloudinaryService';
 
@@ -15,9 +15,12 @@ export function ResilientImage({
   alt,
   className = 'w-full h-full object-cover',
   width = 900,
-  priority = false,
 }: ResilientImageProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (!src || failed) {
     return (
@@ -38,7 +41,7 @@ export function ResilientImage({
     <img
       src={finalSrc}
       alt={alt}
-      loading={priority ? 'eager' : 'lazy'}
+      loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}

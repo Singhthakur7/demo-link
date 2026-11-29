@@ -1,22 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from './AuthContext';
-import {
-  DEFAULT_SITE_SETTINGS,
-  SEED_BANNERS,
-  SEED_BRANDS,
-  SEED_CATEGORIES,
-  SEED_CMS_PAGES,
-  SEED_COUPONS,
-  SEED_DELIVERY_ZONES,
-  SEED_FAQS,
-  SEED_HOMEPAGE_SECTIONS,
-  SEED_PRODUCTS,
-  SEED_REVIEWS,
-  SEED_SEARCH_TRENDS,
-} from '../data/seedCatalog';
-import { seedFullStorefrontToFirestore } from '../services/storefrontService';
+import { DEFAULT_SITE_SETTINGS } from '../config/siteConfig';
+import { fetchCatalogFromJson } from '../services/catalogService';
 import type {
   Banner,
   BrandItem,
@@ -60,9 +47,8 @@ interface StoreContextValue {
   approvedReviews: Review[];
   settings: SiteSettings;
   loadingCatalog: boolean;
-  isLiveFirestoreSeeded: boolean;
-  seedingDatabase: boolean;
-  seedDatabaseNow: () => Promise<void>;
+  catalogError: string | null;
+  reloadCatalog: () => Promise<void>;
 
   // Cart
   cart: CartItem[];
@@ -108,22 +94,25 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const { user, isAdmin, authReady } = useAuth();
+  const { user, authReady } = useAuth();
 
-  const [dbProducts, setDbProducts] = useState<Product[]>([]);
-  const [dbCategories, setDbCategories] = useState<Category[]>([]);
-  const [dbBanners, setDbBanners] = useState<Banner[]>([]);
-  const [dbSections, setDbSections] = useState<HomepageSection[]>([]);
-  const [dbCoupons, setDbCoupons] = useState<Coupon[]>([]);
-  const [dbZones, setDbZones] = useState<DeliveryZone[]>([]);
-  const [dbPages, setDbPages] = useState<CmsPage[]>([]);
-  const [dbFaqs, setDbFaqs] = useState<FaqItem[]>([]);
-  const [dbBrands, setDbBrands] = useState<BrandItem[]>([]);
-  const [dbTrends, setDbTrends] = useState<SearchTrend[]>([]);
-  const [dbReviews, setDbReviews] = useState<Review[]>([]);
-  const [dbSettings, setDbSettings] = useState<SiteSettings | null>(null);
+  // Single source of truth for products & categories: /all_products.json (fetched once & cached)
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
-  const [seedingDatabase, setSeedingDatabase] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  // Operational collections stored in Firestore (empty until created by admin — never seeded with dummy data)
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const [homepageSections, setHomepageSections] = useState<HomepageSection[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
+  const [cmsPages, setCmsPages] = useState<CmsPage[]>([]);
+  const [faqs, setFaqs] = useState<FaqItem[]>([]);
+  const [brands, setBrands] = useState<BrandItem[]>([]);
+  const [searchTrends, setSearchTrends] = useState<SearchTrend[]>([]);
+  const [approvedReviews, setApprovedReviews] = useState<Review[]>([]);
+  const [dbSettings, setDbSettings] = useState<SiteSettings | null>(null);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -147,9 +136,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const [selectedPincode, setSelectedPincodeState] = useState<string>(() => {
     try {
-      return localStorage.getItem(PINCODE_KEY) || '110001';
+      return localStorage.getItem(PINCODE_KEY) || '';
     } catch {
-      return '110001';
+      return '';
     }
   });
   const [locationModalOpen, setLocationModalOpen] = useState(false);
@@ -174,7 +163,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const autoSeededRef = useRef(false);
 
   const showToast = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -184,73 +172,79 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }, 3400);
   }, []);
 
-  // Real-time Firestore subscriptions for public storefront collections
-  useEffect(() => {
-    let loadedProducts = false;
+  const loadCatalog = useCallback(async (forceReload = false) => {
+    setLoadingCatalog(true);
+    setCatalogError(null);
+    try {
+      const data = await fetchCatalogFromJson(forceReload);
+      setProducts(data.products);
+      setCategories(data.categories);
+    } catch (err) {
+      setProducts([]);
+      setCategories([]);
+      setCatalogError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to load product catalog from /all_products.json.'
+      );
+    } finally {
+      setLoadingCatalog(false);
+    }
+  }, []);
 
+  // Fetch /all_products.json once on mount and cache in context
+  useEffect(() => {
+    void loadCatalog(false);
+  }, [loadCatalog]);
+
+  const reloadCatalog = useCallback(() => loadCatalog(true), [loadCatalog]);
+
+  // Real-time Firestore subscriptions for operational store collections (zero dummy fallbacks)
+  useEffect(() => {
     const unsubs = [
       onSnapshot(
-        collection(db, 'products'),
-        (snap) => {
-          setDbProducts(snap.docs.map((d) => d.data() as Product));
-          if (!loadedProducts) {
-            loadedProducts = true;
-            setLoadingCatalog(false);
-          }
-        },
-        (err) => {
-          console.warn('Products listener fallback:', err.message);
-          setLoadingCatalog(false);
-        }
-      ),
-      onSnapshot(
-        collection(db, 'categories'),
-        (snap) => setDbCategories(snap.docs.map((d) => d.data() as Category).sort((a, b) => a.order - b.order)),
-        () => {}
-      ),
-      onSnapshot(
         collection(db, 'banners'),
-        (snap) => setDbBanners(snap.docs.map((d) => d.data() as Banner).sort((a, b) => a.priority - b.priority)),
+        (snap) => setBanners(snap.docs.map((d) => d.data() as Banner).sort((a, b) => a.priority - b.priority)),
         () => {}
       ),
       onSnapshot(
         collection(db, 'homepageSections'),
-        (snap) => setDbSections(snap.docs.map((d) => d.data() as HomepageSection).sort((a, b) => a.order - b.order)),
+        (snap) => setHomepageSections(snap.docs.map((d) => d.data() as HomepageSection).sort((a, b) => a.order - b.order)),
         () => {}
       ),
       onSnapshot(
         collection(db, 'coupons'),
-        (snap) => setDbCoupons(snap.docs.map((d) => d.data() as Coupon)),
+        (snap) => setCoupons(snap.docs.map((d) => d.data() as Coupon)),
         () => {}
       ),
       onSnapshot(
         collection(db, 'deliveryZones'),
-        (snap) => setDbZones(snap.docs.map((d) => d.data() as DeliveryZone)),
+        (snap) => setDeliveryZones(snap.docs.map((d) => d.data() as DeliveryZone)),
         () => {}
       ),
       onSnapshot(
         collection(db, 'pages'),
-        (snap) => setDbPages(snap.docs.map((d) => d.data() as CmsPage)),
+        (snap) => setCmsPages(snap.docs.map((d) => d.data() as CmsPage)),
         () => {}
       ),
       onSnapshot(
         collection(db, 'faqs'),
-        (snap) => setDbFaqs(snap.docs.map((d) => d.data() as FaqItem).sort((a, b) => a.order - b.order)),
+        (snap) => setFaqs(snap.docs.map((d) => d.data() as FaqItem).sort((a, b) => a.order - b.order)),
         () => {}
       ),
       onSnapshot(
         collection(db, 'brands'),
-        (snap) => setDbBrands(snap.docs.map((d) => d.data() as BrandItem).sort((a, b) => a.order - b.order)),
+        (snap) => setBrands(snap.docs.map((d) => d.data() as BrandItem).sort((a, b) => a.order - b.order)),
         () => {}
       ),
       onSnapshot(
         collection(db, 'searchTrends'),
-        (snap) => setDbTrends(snap.docs.map((d) => d.data() as SearchTrend).sort((a, b) => a.priority - b.priority)),
+        (snap) => setSearchTrends(snap.docs.map((d) => d.data() as SearchTrend).sort((a, b) => a.priority - b.priority)),
         () => {}
       ),
       onSnapshot(
         query(collection(db, 'reviews'), where('status', '==', 'approved')),
-        (snap) => setDbReviews(snap.docs.map((d) => d.data() as Review)),
+        (snap) => setApprovedReviews(snap.docs.map((d) => d.data() as Review)),
         () => {}
       ),
       onSnapshot(
@@ -269,28 +263,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const isLiveFirestoreSeeded = dbProducts.length > 0;
-
-  const seedDatabaseNow = useCallback(async () => {
-    setSeedingDatabase(true);
-    try {
-      await seedFullStorefrontToFirestore();
-      showToast('Live Firebase catalog initialized with products, categories, zones & coupons.');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Failed to initialize database.', 'error');
-    } finally {
-      setSeedingDatabase(false);
-    }
-  }, [showToast]);
-
-  // Automatically populate Firestore on first verified admin sign-in when database is empty
-  useEffect(() => {
-    if (authReady && isAdmin && !loadingCatalog && dbProducts.length === 0 && !autoSeededRef.current) {
-      autoSeededRef.current = true;
-      void seedDatabaseNow();
-    }
-  }, [authReady, isAdmin, loadingCatalog, dbProducts.length, seedDatabaseNow]);
-
   // Sync Guest Cart & Wishlist with Firestore upon customer login
   useEffect(() => {
     if (!authReady || !user) return;
@@ -300,7 +272,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const cartSnap = await getDoc(cartRef);
         const remoteItems: CartItem[] = cartSnap.exists() ? (cartSnap.data().items || []) : [];
 
-        // Merge local guest cart with remote cart
         setCart((localItems) => {
           const map = new Map<string, CartItem>();
           for (const item of remoteItems) map.set(item.key, item);
@@ -343,18 +314,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     void syncPrivateCartAndWishlist();
   }, [authReady, user]);
 
-  // Resolved live collections (live Firestore takes full precedence once seeded)
-  const products = dbProducts.length > 0 ? dbProducts : SEED_PRODUCTS;
-  const categories = dbCategories.length > 0 ? dbCategories : SEED_CATEGORIES;
-  const banners = dbBanners.length > 0 ? dbBanners : SEED_BANNERS;
-  const homepageSections = dbSections.length > 0 ? dbSections : SEED_HOMEPAGE_SECTIONS;
-  const coupons = dbCoupons.length > 0 ? dbCoupons : SEED_COUPONS;
-  const deliveryZones = dbZones.length > 0 ? dbZones : SEED_DELIVERY_ZONES;
-  const cmsPages = dbPages.length > 0 ? dbPages : SEED_CMS_PAGES;
-  const faqs = dbFaqs.length > 0 ? dbFaqs : SEED_FAQS;
-  const brands = dbBrands.length > 0 ? dbBrands : SEED_BRANDS;
-  const searchTrends = dbTrends.length > 0 ? dbTrends : SEED_SEARCH_TRENDS;
-  const approvedReviews = dbReviews.length > 0 ? dbReviews : SEED_REVIEWS;
   const settings = dbSettings || DEFAULT_SITE_SETTINGS;
 
   const persistCart = useCallback(
@@ -531,7 +490,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const selectedZone = useMemo(
-    () => deliveryZones.find((z) => z.pincode === selectedPincode) || null,
+    () => (selectedPincode ? deliveryZones.find((z) => z.pincode === selectedPincode) || null : null),
     [deliveryZones, selectedPincode]
   );
 
@@ -574,9 +533,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         approvedReviews,
         settings,
         loadingCatalog,
-        isLiveFirestoreSeeded,
-        seedingDatabase,
-        seedDatabaseNow,
+        catalogError,
+        reloadCatalog,
         cart,
         cartCount,
         cartSubtotal,

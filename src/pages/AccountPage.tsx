@@ -53,7 +53,7 @@ export function AccountPage() {
   const [addrStreet, setAddrStreet] = useState('');
   const [addrCity, setAddrCity] = useState('New Delhi');
   const [addrState, setAddrState] = useState('Delhi');
-  const [addrPin, setAddrPin] = useState('110001');
+  const [addrPin, setAddrPin] = useState('');
 
   // New Reminder form
   const [remOccasion, setRemOccasion] = useState<GiftReminder['occasion']>('Birthday');
